@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -16,7 +16,6 @@ import { MessageActions } from '@/components/chat/message-actions';
 import { KeyTermsRow } from '@/components/chat/key-terms-row';
 import { CoachCard } from '@/components/chat/coach-card';
 import { FlashcardDeck } from '@/components/chat/flashcard-deck';
-import { PresentationCard } from '@/subject/presentation';
 import { HintCard } from '@/components/chat/hint-card';
 import { LessonCard } from '@/components/chat/lesson-card';
 import { PlanCard } from '@/components/chat/plan-card';
@@ -43,6 +42,7 @@ import {
 } from '@/subject/flashcard-parser';
 import {
   isPresentationPending,
+  PresentationCard,
   tryParsePresentation,
 } from '@/subject/presentation';
 import { tryParseTutorCoach } from '@/subject/coach-parser';
@@ -68,7 +68,6 @@ import {
 import {
   buildGraphViewerHtml,
   isScienceGraphPending,
-  tryParseScienceGraph,
   resolveScienceGraphContent,
   isScienceGraphFallback,
 } from '@/subject/science-graph';
@@ -80,7 +79,6 @@ import {
 import { FieldCard } from '@/subject/physics-lab/field-card';
 import {
   isFieldPending,
-  tryParseField,
   resolveFieldContent,
   type ParsedField,
 } from '@/subject/physics-lab/field-parser';
@@ -104,6 +102,9 @@ type MessageBubbleProps = {
   message: Message;
   isStreaming?: boolean;
   isLastAssistant?: boolean;
+  hasLaterMessages?: boolean;
+  canEdit?: boolean;
+  onEditMessage?: (messageId: string, content: string) => Promise<void>;
   onRegenerate?: () => void;
   onMindMapNodeSelect?: (topic: string) => void;
   onMindMapExpand?: (messageId: string, data: MindElixirData) => void;
@@ -116,6 +117,32 @@ type MessageBubbleProps = {
   onQuizReview?: (summary: string) => void;
   onCoachReply?: (text: string) => void;
 };
+
+function formatMessageTime(createdAt: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(createdAt);
+}
+
+function confirmReplaceLaterReplies(): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    return Promise.resolve(
+      globalThis.confirm?.('This will replace later replies in this chat. Continue?') ?? true,
+    );
+  }
+  return new Promise((resolve) => {
+    Alert.alert(
+      'Edit and resend?',
+      'This will replace later replies in this chat.',
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Replace replies', style: 'destructive', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
+}
 
 function PendingContent({
   content,
@@ -172,6 +199,9 @@ export function MessageBubble({
   message,
   isStreaming = false,
   isLastAssistant = false,
+  hasLaterMessages = false,
+  canEdit = false,
+  onEditMessage,
   onRegenerate,
   onMindMapExpand,
   onWebsitePreviewExpand,
@@ -187,6 +217,10 @@ export function MessageBubble({
   const { resolvedScheme } = useThemePreference();
   const paper = mathPadPalette(resolvedScheme);
   const isUser = message.role === 'user';
+  const [actionsVisible, setActionsVisible] = useState(Platform.OS !== 'web');
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(message.content);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const parsedMindMap =
     !isUser && message.mindMap
       ? resolveMindMapContent(message.content, { preferInfer: !isStreaming })
@@ -327,11 +361,90 @@ export function MessageBubble({
     userHasMath && !standaloneEquation && !hasExplicitMathDelimiters(message.content)
       ? wrapComposerMath(message.content, true, { force: true })
       : message.content;
+  const messageTime = formatMessageTime(message.createdAt);
+
+  const startEditing = () => {
+    setEditValue(message.content);
+    setIsEditing(true);
+    setActionsVisible(true);
+  };
+
+  const saveEdit = async () => {
+    const nextContent = editValue.trim();
+    if (!nextContent || nextContent === message.content || !onEditMessage) {
+      setIsEditing(false);
+      return;
+    }
+    if (hasLaterMessages && !(await confirmReplaceLaterReplies())) return;
+    setIsSavingEdit(true);
+    try {
+      await onEditMessage(message.id, nextContent);
+      setIsEditing(false);
+    } catch {
+      // The chat context presents the persistence error; keep the editor open.
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
 
   if (isUser) {
-    if (standaloneEquation) {
-      return (
-        <View style={styles.userRow}>
+    return (
+      <View
+        style={styles.userRow}
+        onPointerEnter={() => setActionsVisible(true)}
+        onPointerLeave={() => !isEditing && setActionsVisible(false)}>
+        {isEditing ? (
+          <View
+            style={[
+              styles.editBubble,
+              {
+                backgroundColor: theme.composerBackground,
+                borderColor: theme.accent,
+              },
+            ]}>
+            <TextInput
+              autoFocus
+              multiline
+              editable={!isSavingEdit}
+              accessibilityLabel="Edit message"
+              value={editValue}
+              onChangeText={setEditValue}
+              placeholderTextColor={theme.textSecondary}
+              selectionColor={theme.accent}
+              style={[styles.editInput, { color: theme.text }]}
+            />
+            <View style={styles.editControls}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel editing"
+                disabled={isSavingEdit}
+                onPress={() => setIsEditing(false)}
+                style={({ pressed }) => [
+                  styles.editButton,
+                  { borderColor: theme.composerBorder },
+                  pressed && styles.editButtonPressed,
+                ]}>
+                <ThemedText type="small" themeColor="textSecondary">Cancel</ThemedText>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Save and resend message"
+                disabled={isSavingEdit || editValue.trim().length === 0}
+                onPress={() => void saveEdit()}
+                style={({ pressed }) => [
+                  styles.editButton,
+                  styles.saveButton,
+                  { backgroundColor: theme.sendButton },
+                  pressed && styles.editButtonPressed,
+                  (isSavingEdit || editValue.trim().length === 0) && styles.editButtonDisabled,
+                ]}>
+                <ThemedText type="small" style={{ color: theme.sendButtonIcon }}>
+                  {isSavingEdit ? 'Saving…' : 'Save & resend'}
+                </ThemedText>
+              </Pressable>
+            </View>
+          </View>
+        ) : standaloneEquation ? (
           <View
             style={[
               styles.equationPlate,
@@ -341,11 +454,11 @@ export function MessageBubble({
                 ...Platform.select({
                   ios: {
                     shadowColor: theme.accent,
-                    shadowOffset: { width: 0, height: 6 },
-                    shadowOpacity: 0.12,
-                    shadowRadius: 14,
+                    shadowOffset: { width: 0, height: 5 },
+                    shadowOpacity: 0.1,
+                    shadowRadius: 12,
                   },
-                  android: { elevation: 3 },
+                  android: { elevation: 2 },
                 }),
               },
             ]}>
@@ -367,54 +480,75 @@ export function MessageBubble({
               ) : null}
             </View>
           </View>
-        </View>
-      );
-    }
-
-    return (
-      <View style={styles.userRow}>
-        <View
-          style={[
-            styles.userBubble,
-            Platform.OS === 'web' && styles.userBubbleWeb,
-            {
-              backgroundColor: theme.userBubble,
-              ...Platform.select({
-                ios: {
-                  shadowColor: '#000',
-                  shadowOffset: { width: 0, height: 1 },
-                  shadowOpacity: 0.1,
-                  shadowRadius: 6,
-                },
-                android: { elevation: 1 },
-              }),
-            },
-          ]}>
-          {message.attachments && message.attachments.length > 0 && (
-            <MessageAttachments attachments={message.attachments} />
-          )}
-          {message.content.length > 0 &&
-            (userHasMath ? (
-              <MarkdownText content={userMathContent} textColor={theme.userBubbleText} />
-            ) : (
-              <ThemedText style={[styles.messageText, { color: theme.userBubbleText }]}>
-                {message.content}
-              </ThemedText>
-            ))}
-        </View>
+        ) : (
+          <View
+            style={[
+              styles.userBubble,
+              Platform.OS === 'web' && styles.userBubbleWeb,
+              {
+                backgroundColor: theme.userBubble,
+                borderColor: theme.composerBorder,
+                ...Platform.select({
+                  ios: {
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.08,
+                    shadowRadius: 8,
+                  },
+                  android: { elevation: 1 },
+                }),
+              },
+            ]}>
+            {message.attachments && message.attachments.length > 0 && (
+              <MessageAttachments attachments={message.attachments} />
+            )}
+            {message.content.length > 0 &&
+              (userHasMath ? (
+                <MarkdownText content={userMathContent} textColor={theme.userBubbleText} />
+              ) : (
+                <ThemedText style={[styles.messageText, { color: theme.userBubbleText }]}>
+                  {message.content}
+                </ThemedText>
+              ))}
+          </View>
+        )}
+        {!isEditing ? (
+          <View style={styles.userMeta}>
+            <ThemedText style={[styles.timestamp, { color: theme.textSecondary }]}>
+              {messageTime}
+            </ThemedText>
+            <MessageActions
+              variant="user"
+              visible={actionsVisible}
+              content={message.content}
+              canEdit={canEdit}
+              onEdit={startEditing}
+            />
+          </View>
+        ) : null}
       </View>
     );
   }
 
   return (
-    <View style={[styles.assistantRow, Platform.OS === 'web' && styles.assistantRowWeb]}>
-      {Platform.OS === 'web' ? null : <AssistantAvatar />}
+    <View
+      style={[
+        styles.assistantRow,
+        Platform.OS === 'web' && styles.assistantRowWeb,
+      ]}
+      onPointerEnter={() => setActionsVisible(true)}
+      onPointerLeave={() => setActionsVisible(false)}>
       <View style={styles.assistantContent}>
-        {Platform.OS === 'web' ? null : (
+        <View style={styles.assistantHeader}>
+          <AssistantAvatar size={24} />
           <ThemedText type="smallBold" style={styles.assistantLabel}>
             Sheyon Ai
           </ThemedText>
-        )}
+          <View style={[styles.metaDivider, { backgroundColor: theme.composerBorder }]} />
+          <ThemedText style={[styles.timestamp, { color: theme.textSecondary }]}>
+            {messageTime}
+          </ThemedText>
+        </View>
 
         {parsedMindMap ? (
           <>
@@ -591,8 +725,9 @@ export function MessageBubble({
         {showMessageActions && (
           <MessageActions
             content={message.content}
+            visible={actionsVisible}
             canRegenerate={isLastAssistant && !!onRegenerate}
-            onRegenerate={onRegenerate ?? (() => {})}
+            onRegenerate={onRegenerate}
             keyTerms={keyTerms}
           />
         )}
@@ -628,17 +763,65 @@ const styles = StyleSheet.create({
   },
   userBubble: {
     maxWidth: '88%',
-    borderRadius: 20,
-    borderBottomRightRadius: 6,
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    borderBottomRightRadius: 5,
+    paddingVertical: 10,
+    paddingHorizontal: 15,
   },
   userBubbleWeb: {
     maxWidth: '72%',
+    borderRadius: 17,
+    paddingVertical: 11,
+    paddingHorizontal: 15,
+  },
+  userMeta: {
+    minHeight: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: Spacing.one,
+    marginTop: 2,
+  },
+  editBubble: {
+    width: '88%',
+    maxWidth: 680,
+    borderWidth: 1.5,
     borderRadius: 18,
-    borderBottomRightRadius: 18,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    padding: Spacing.two,
+    gap: Spacing.two,
+  },
+  editInput: {
+    minHeight: 72,
+    maxHeight: 240,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    fontSize: 16,
+    lineHeight: 23,
+    fontWeight: '400',
+    textAlignVertical: 'top',
+  },
+  editControls: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Spacing.one,
+  },
+  editButton: {
+    minHeight: 34,
+    paddingHorizontal: 13,
+    borderWidth: 1,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveButton: {
+    borderWidth: 0,
+  },
+  editButtonPressed: {
+    opacity: 0.65,
+  },
+  editButtonDisabled: {
+    opacity: 0.45,
   },
   equationPlate: {
     maxWidth: '92%',
@@ -676,7 +859,6 @@ const styles = StyleSheet.create({
   assistantRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: Spacing.two,
     marginBottom: Spacing.four,
     maxWidth: '100%',
     alignSelf: 'stretch',
@@ -691,15 +873,32 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     paddingTop: 2,
   },
+  assistantHeader: {
+    minHeight: 26,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginBottom: 2,
+  },
   assistantLabel: {
     fontSize: 13,
     lineHeight: 18,
+    letterSpacing: 0.15,
+  },
+  metaDivider: {
+    width: 3,
+    height: 3,
+    borderRadius: 2,
+  },
+  timestamp: {
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '500',
     letterSpacing: 0.1,
-    marginBottom: 2,
   },
   messageText: {
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 15.5,
+    lineHeight: 23,
     fontWeight: '400',
   },
   cursorRow: {

@@ -45,10 +45,10 @@ interface AnalyticsData {
 async function fetchAnalytics(days = 30): Promise<AnalyticsData> {
   const [msgCounts, convsRes, docsRes, chunksRes, ragRes] = await Promise.all([
     supabase.rpc('admin_message_counts', { days_back: days }),
-    supabase.from('conversations').select('id', { count: 'exact', head: true }),
-    supabase.from('documents').select('id', { count: 'exact', head: true }),
-    supabase.from('chunks').select('id', { count: 'exact', head: true }),
-    supabase.from('rag_messages').select('id', { count: 'exact', head: true }),
+    supabase.from('conversations').select('id', { count: 'estimated', head: true }),
+    supabase.from('documents').select('id', { count: 'estimated', head: true }),
+    supabase.from('chunks').select('id', { count: 'estimated', head: true }),
+    supabase.from('rag_messages').select('id', { count: 'estimated', head: true }),
   ]);
 
   const points: DayPoint[] = (msgCounts.data ?? []).map((r: any) => ({

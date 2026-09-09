@@ -53,9 +53,9 @@ async function fetchStats(): Promise<DashStats> {
   const [rolesRes, convsRes, msgsRes, docsRes, todayMsgsRes, recentRes] =
     await Promise.all([
       supabase.from('user_roles').select('role'),
-      supabase.from('conversations').select('id', { count: 'exact', head: true }),
-      supabase.from('messages').select('id', { count: 'exact', head: true }),
-      supabase.from('documents').select('id', { count: 'exact', head: true }),
+      supabase.from('conversations').select('id', { count: 'estimated', head: true }),
+      supabase.from('messages').select('id', { count: 'estimated', head: true }),
+      supabase.from('documents').select('id', { count: 'estimated', head: true }),
       supabase
         .from('messages')
         .select('id', { count: 'exact', head: true })

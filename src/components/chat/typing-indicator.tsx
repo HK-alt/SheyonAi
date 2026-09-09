@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
+  Easing,
   FadeIn,
   FadeInDown,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withRepeat,
   withSequence,
   withSpring,
@@ -22,30 +22,57 @@ type TypingIndicatorProps = {
   stage?: TypingStage;
 };
 
-function BouncingDot({ delay, color }: { delay: number; color: string }) {
-  const translateY = useSharedValue(0);
+function StatusPulse({ color }: { color: string }) {
+  const opacity = useSharedValue(0.45);
+  const scale = useSharedValue(0.8);
 
   useEffect(() => {
-    translateY.value = withDelay(
-      delay,
-      withRepeat(
-        withSequence(
-          withTiming(-5, { duration: 280 }),
-          withTiming(0, { duration: 280 }),
-          withTiming(0, { duration: 280 }),
-        ),
-        -1,
-        false,
-      ),
+    const timing = { duration: 760, easing: Easing.inOut(Easing.sin) };
+    opacity.value = withRepeat(
+      withSequence(withTiming(1, timing), withTiming(0.45, timing)),
+      -1,
+      false,
     );
-  }, [delay, translateY]);
+    scale.value = withRepeat(
+      withSequence(withTiming(1, timing), withTiming(0.8, timing)),
+      -1,
+      false,
+    );
+  }, [opacity, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
+    opacity: opacity.value,
+    transform: [{ scale: scale.value }],
+  }));
+
+  return <Animated.View style={[styles.statusDot, { backgroundColor: color }, animatedStyle]} />;
+}
+
+function ActivityRail({ color, trackColor }: { color: string; trackColor: string }) {
+  const progress = useSharedValue(-1);
+
+  useEffect(() => {
+    progress.value = withRepeat(
+      withTiming(1, {
+        duration: 1400,
+        easing: Easing.inOut(Easing.cubic),
+      }),
+      -1,
+      false,
+    );
+  }, [progress]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: 0.65 + (1 - Math.abs(progress.value)) * 0.35,
+    transform: [{ translateX: progress.value * 52 }],
   }));
 
   return (
-    <Animated.View style={[styles.dot, { backgroundColor: color }, animatedStyle]} />
+    <Animated.View
+      entering={FadeIn.delay(100).duration(240)}
+      style={[styles.rail, { backgroundColor: trackColor }]}>
+      <Animated.View style={[styles.railGlow, { backgroundColor: color }, animatedStyle]} />
+    </Animated.View>
   );
 }
 
@@ -75,23 +102,36 @@ function StageLabel({ stage }: { stage: TypingStage }) {
 }
 
 function AssistantAvatarPulse() {
+  const theme = useTheme();
   const scale = useSharedValue(1);
+  const haloOpacity = useSharedValue(0.35);
 
   useEffect(() => {
+    const timing = { duration: 1100, easing: Easing.inOut(Easing.sin) };
     scale.value = withRepeat(
-      withSequence(withTiming(1.06, { duration: 900 }), withTiming(1, { duration: 900 })),
+      withSequence(withTiming(1.04, timing), withTiming(1, timing)),
       -1,
       false,
     );
-  }, [scale]);
+    haloOpacity.value = withRepeat(
+      withSequence(withTiming(0.75, timing), withTiming(0.25, timing)),
+      -1,
+      false,
+    );
+  }, [haloOpacity, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
+  const haloStyle = useAnimatedStyle(() => ({
+    opacity: haloOpacity.value,
+    transform: [{ scale: scale.value }],
+  }));
 
   return (
-    <Animated.View style={animatedStyle}>
-      <AssistantAvatar />
+    <Animated.View style={[styles.avatarWrap, animatedStyle]}>
+      <Animated.View style={[styles.avatarHalo, { backgroundColor: theme.accentMuted }, haloStyle]} />
+      <AssistantAvatar size={24} />
     </Animated.View>
   );
 }
@@ -106,23 +146,18 @@ export function TypingIndicator({ stage = 'thinking' }: TypingIndicatorProps) {
       accessibilityRole="progressbar"
       accessibilityLabel={`Sheyon Ai is ${TYPING_STAGE_LABELS[stage].toLowerCase()}`}
       accessibilityLiveRegion="polite">
-      {Platform.OS === 'web' ? null : <AssistantAvatarPulse />}
+      <AssistantAvatarPulse />
 
       <View style={styles.content}>
         <View style={styles.labelRow}>
-          {Platform.OS === 'web' ? null : (
-            <ThemedText type="smallBold" style={styles.assistantName}>
-              Sheyon Ai
-            </ThemedText>
-          )}
+          <ThemedText type="smallBold" style={styles.assistantName}>
+            Sheyon Ai
+          </ThemedText>
+          <StatusPulse color={theme.accent} />
           <StageLabel stage={stage} />
         </View>
 
-        <Animated.View entering={FadeIn.delay(120).duration(200)} style={styles.dotsRow}>
-          <BouncingDot delay={0} color={theme.textSecondary} />
-          <BouncingDot delay={120} color={theme.textSecondary} />
-          <BouncingDot delay={240} color={theme.textSecondary} />
-        </Animated.View>
+        <ActivityRail color={theme.accent} trackColor={theme.accentMuted} />
       </View>
     </Animated.View>
   );
@@ -138,8 +173,8 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    gap: Spacing.two,
-    paddingTop: 2,
+    gap: 9,
+    paddingTop: 1,
   },
   labelRow: {
     flexDirection: 'row',
@@ -147,23 +182,42 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   assistantName: {
-    fontSize: 14,
-    lineHeight: 18,
-  },
-  stageLabel: {
     fontSize: 13,
     lineHeight: 18,
-    fontStyle: 'italic',
+    letterSpacing: 0.15,
   },
-  dotsRow: {
-    flexDirection: 'row',
+  stageLabel: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+  },
+  avatarWrap: {
+    width: 26,
+    height: 26,
     alignItems: 'center',
-    gap: 5,
-    paddingLeft: 2,
+    justifyContent: 'center',
   },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+  avatarHalo: {
+    position: 'absolute',
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+  },
+  statusDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  rail: {
+    width: 118,
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  railGlow: {
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
   },
 });

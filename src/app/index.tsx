@@ -1,20 +1,46 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { SymbolView } from 'expo-symbols';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CameraScreen, type CameraCapture } from '@/components/camera/camera-screen';
-import { ChatScreen } from '@/components/chat/chat-screen';
+import type { CameraCapture } from '@/components/camera/camera-screen';
 import { ConversationSidebar } from '@/components/chat/conversation-sidebar';
 import { HomeTabBar, type HomeTab } from '@/components/research/home-tab-bar';
-import { ResearchScreen } from '@/components/research/research-screen';
+import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { useTheme } from '@/hooks/use-theme';
 import type { HomeworkIntent } from '@/lib/homework-intent';
+
+const ChatScreen = lazy(() =>
+  import('@/components/chat/chat-screen').then((mod) => ({ default: mod.ChatScreen })),
+);
+const CameraScreen = lazy(() =>
+  import('@/components/camera/camera-screen').then((mod) => ({ default: mod.CameraScreen })),
+);
+const ResearchScreen = lazy(() =>
+  import('@/components/research/research-screen').then((mod) => ({ default: mod.ResearchScreen })),
+);
 
 type CameraDraft = {
   capture: CameraCapture;
   intent: HomeworkIntent;
 };
+
+function TabFallback() {
+  const theme = useTheme();
+  return (
+    <View style={[styles.tabFallback, { backgroundColor: theme.background }]}>
+      <ActivityIndicator color={theme.accent} />
+    </View>
+  );
+}
 
 export default function HomeScreen() {
   const theme = useTheme();
@@ -26,6 +52,7 @@ export default function HomeScreen() {
   const [cameraDraft, setCameraDraft] = useState<CameraDraft | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [chatChromeVisible, setChatChromeVisible] = useState(true);
+  const [developmentNoticeVisible, setDevelopmentNoticeVisible] = useState(true);
 
   const handleAskAi = useCallback((prompt: string) => {
     setResearchDraft(prompt);
@@ -83,26 +110,64 @@ export default function HomeScreen() {
           onChange={handleTabChange}
           visible={activeTab !== 'chat' || chatChromeVisible}
         />
+        {developmentNoticeVisible && !fullscreenChat ? (
+          <View
+            accessibilityLiveRegion="polite"
+            accessibilityRole="alert"
+            style={[
+              styles.developmentNotice,
+              {
+                backgroundColor: theme.accentMuted,
+                borderBottomColor: theme.composerBorder,
+              },
+            ]}>
+            <SymbolView
+              name={{ ios: 'info.circle.fill', android: 'info', web: 'info' }}
+              size={18}
+              tintColor={theme.accent}
+            />
+            <ThemedText style={[styles.developmentNoticeText, { color: theme.accent }]}>
+              The app and website are currently under development. Some features may be unavailable.
+            </ThemedText>
+            <Pressable
+              accessibilityLabel="Dismiss development notice"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => setDevelopmentNoticeVisible(false)}
+              style={({ pressed }) => [
+                styles.dismissNoticeButton,
+                pressed && styles.pressed,
+              ]}>
+              <SymbolView
+                name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                size={18}
+                tintColor={theme.accent}
+              />
+            </Pressable>
+          </View>
+        ) : null}
         {fullscreenChat ? (
           <View style={{ height: insets.top, backgroundColor: theme.background }} />
         ) : null}
-        {activeTab === 'chat' ? (
-          <ChatScreen
-            nestedHeader
-            hidePersistentSidebar={persistentSidebar}
-            seedText={researchDraft}
-            onSeedTextConsumed={() => setResearchDraft(null)}
-            seedAttachment={cameraDraft?.capture ?? null}
-            seedHomeworkIntent={cameraDraft?.intent ?? null}
-            onSeedAttachmentConsumed={() => setCameraDraft(null)}
-            onOpenResearch={() => setActiveTab('research')}
-            onChromeVisibilityChange={setChatChromeVisible}
-          />
-        ) : activeTab === 'camera' ? (
-          <CameraScreen onUsePhoto={handleCameraPhoto} />
-        ) : (
-          <ResearchScreen onAskAi={handleAskAi} />
-        )}
+        <Suspense fallback={<TabFallback />}>
+          {activeTab === 'chat' ? (
+            <ChatScreen
+              nestedHeader
+              hidePersistentSidebar={persistentSidebar}
+              seedText={researchDraft}
+              onSeedTextConsumed={() => setResearchDraft(null)}
+              seedAttachment={cameraDraft?.capture ?? null}
+              seedHomeworkIntent={cameraDraft?.intent ?? null}
+              onSeedAttachmentConsumed={() => setCameraDraft(null)}
+              onOpenResearch={() => setActiveTab('research')}
+              onChromeVisibilityChange={setChatChromeVisible}
+            />
+          ) : activeTab === 'camera' ? (
+            <CameraScreen onUsePhoto={handleCameraPhoto} />
+          ) : (
+            <ResearchScreen onAskAi={handleAskAi} />
+          )}
+        </Suspense>
       </View>
     </ThemedView>
   );
@@ -120,5 +185,35 @@ const styles = StyleSheet.create({
     minWidth: 0,
     minHeight: 0,
     overflow: 'hidden',
+  },
+  tabFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  developmentNotice: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  developmentNoticeText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  dismissNoticeButton: {
+    padding: 4,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+      },
+    }),
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });

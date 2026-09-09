@@ -17,6 +17,8 @@ import { useDeepSeekChat } from '@/hooks/use-deepseek-chat';
 import { useRagStream } from '@/hooks/use-rag-stream';
 import { useRealtimeMessages } from '@/hooks/use-realtime-messages';
 import { isDevBypassUser } from '@/lib/dev-session';
+import { CHAT_CACHE_PREFIX } from '@/lib/chat-cache';
+import { MESSAGE_PAGE_SIZE } from '@/lib/chat-pagination';
 import { supabase } from '@/lib/supabase';
 import { attachmentLabelForCount, titleForAttachments } from '@/lib/attachment-utils';
 import { displayChatTitle } from '@/lib/chat-title';
@@ -57,7 +59,7 @@ import type { Subject } from '@/subject';
 import type { ConversationRow, MessageRow } from '@/types/database';
 import type { ChunkSource } from '@/types/rag';
 
-const CACHE_PREFIX = 'sheyonai.cache.v2.';
+const CACHE_PREFIX = CHAT_CACHE_PREFIX;
 const SAVE_DEBOUNCE_MS = 400;
 
 const TYPING_STAGE_DELAYS: { stage: TypingStage; at: number }[] = [
@@ -152,6 +154,7 @@ function createDraftConversation(): Conversation {
     createdAt: now,
     updatedAt: now,
     messagesLoaded: true,
+    messagesHasMore: false,
   };
 }
 
@@ -169,6 +172,9 @@ function messageFromRow(row: MessageRow, subject?: Subject): Message {
   const sources = Array.isArray(row.sources)
     ? (row.sources as ChunkSource[])
     : undefined;
+  const attachments = Array.isArray(row.attachments)
+    ? (row.attachments as unknown as MessageAttachment[])
+    : [];
   const rawContent = row.content;
   const content =
     row.role === 'user'
@@ -176,10 +182,10 @@ function messageFromRow(row: MessageRow, subject?: Subject): Message {
       : rawContent;
   const base: Message = {
     id: row.id,
-    role: row.role,
+    role: row.role === 'assistant' ? 'assistant' : 'user',
     content,
     createdAt: Date.parse(row.created_at),
-    attachments: row.attachments ?? [],
+    attachments,
     sources,
   };
   if (row.role !== 'assistant') return base;
@@ -350,6 +356,7 @@ function conversationFromRow(row: ConversationRow, cached?: Conversation): Conve
     createdAt: Date.parse(row.created_at),
     updatedAt: Date.parse(row.updated_at),
     messagesLoaded: false,
+    messagesHasMore: cached?.messagesHasMore ?? true,
   };
 }
 
@@ -377,9 +384,17 @@ type ChatContextValue = {
   clearAllConversations: () => void;
   sendMessage: (payload: SendMessagePayload) => Promise<void>;
   regenerateLastReply: () => void;
+  editAndResend: (messageId: string, content: string) => Promise<void>;
   stopGenerating: () => void;
   /** Persist document scope for the active conversation. */
   setRagDocumentScope: (documentIds: string[] | null) => Promise<void>;
+  conversationsHasMore: boolean;
+  loadingMoreConversations: boolean;
+  loadMoreConversations: () => Promise<void>;
+  searchRemoteConversations: (query: string) => Promise<void>;
+  ensureConversationsByIds: (ids: string[]) => Promise<void>;
+  loadingOlderMessages: boolean;
+  loadOlderMessages: (conversationId: string) => Promise<void>;
 };
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -453,6 +468,12 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
   const lastTreeVizModeByConversationRef = useRef<Record<string, string | undefined>>({});
   // Per-conversation RAG document scope (null = search all user docs).
   const [ragDocumentIdsMap, setRagDocumentIdsMap] = useState<Record<string, string[] | null>>({});
+  const [conversationsHasMore, setConversationsHasMore] = useState(false);
+  const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const conversationOffsetRef = useRef(0);
+  const loadingMoreConversationsRef = useRef(false);
+  const loadingOlderMessagesRef = useRef(new Set<string>());
 
   // ----------------------------------------------------------------------
   // Local state helpers
@@ -621,16 +642,21 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
   // ----------------------------------------------------------------------
 
   const syncFromServer = useCallback(async () => {
-    let rows: ConversationRow[] | null = null;
+    let page: { rows: ConversationRow[]; hasMore: boolean } | null = null;
     try {
-      rows = await conversationsService.fetchConversations();
+      page = await conversationsService.fetchConversations();
     } catch {
       // Offline or transient failure: keep showing the cached snapshot.
     }
+    if (page) {
+      conversationOffsetRef.current = page.rows.length;
+      setConversationsHasMore(page.hasMore);
+    }
     setConversations((prev) => {
-      if (!rows) {
+      if (!page) {
         return prev.length > 0 ? prev : [createDraftConversation()];
       }
+      const rows = page.rows;
       const prevById = new Map(prev.map((c) => [c.id, c]));
       const emptyDrafts = prev.filter((c) => isDraftId(c.id) && c.messages.length === 0);
       const drafts = emptyDrafts.length > 0 ? [emptyDrafts[0]] : [createDraftConversation()];
@@ -716,7 +742,19 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       const snapshot = {
-        conversations: conversations.map((c) => ({ ...c, messagesLoaded: false })),
+        conversations: conversations
+          .filter((c) => !isDraftId(c.id))
+          .map((c) => ({
+            id: c.id,
+            title: c.title,
+            createdAt: c.createdAt,
+            updatedAt: c.updatedAt,
+            subject: c.subject,
+            messages:
+              c.id === activeConversationId ? c.messages.slice(-MESSAGE_PAGE_SIZE) : [],
+            messagesLoaded: false,
+            messagesHasMore: c.messagesHasMore ?? true,
+          })),
         activeConversationId,
       };
       AsyncStorage.setItem(`${CACHE_PREFIX}${userId}`, JSON.stringify(snapshot)).catch(
@@ -744,11 +782,12 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
     loadingMessagesRef.current.add(id);
     messagesService
       .fetchMessages(id)
-      .then((rows) => {
+      .then(({ rows, hasMore }) => {
         updateConversation(id, (current) => ({
           ...current,
           messages: rows.map((row) => messageFromRow(row, current.subject)),
           messagesLoaded: true,
+          messagesHasMore: hasMore,
         }));
       })
       .catch(() => {
@@ -1141,6 +1180,110 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
     },
     [activeConversationId],
   );
+
+  const loadMoreConversations = useCallback(async () => {
+    if (!conversationsHasMore || loadingMoreConversationsRef.current) return;
+    loadingMoreConversationsRef.current = true;
+    setLoadingMoreConversations(true);
+    try {
+      const page = await conversationsService.fetchConversations({
+        offset: conversationOffsetRef.current,
+      });
+      conversationOffsetRef.current += page.rows.length;
+      setConversationsHasMore(page.hasMore);
+      setConversations((prev) => {
+        const existing = new Set(prev.map((c) => c.id));
+        const additions = page.rows
+          .filter((row) => !existing.has(row.id))
+          .map((row) => conversationFromRow(row));
+        return additions.length > 0 ? [...prev, ...additions] : prev;
+      });
+    } catch {
+      // Keep the current page; user can retry by scrolling again.
+    } finally {
+      loadingMoreConversationsRef.current = false;
+      setLoadingMoreConversations(false);
+    }
+  }, [conversationsHasMore]);
+
+  const searchRemoteConversations = useCallback(async (query: string) => {
+    const needle = query.trim();
+    if (needle.length < 2) return;
+    try {
+      const rows = await conversationsService.searchConversations(needle);
+      setConversations((prev) => {
+        const byId = new Map(prev.map((c) => [c.id, c]));
+        let added = false;
+        for (const row of rows) {
+          if (byId.has(row.id)) continue;
+          byId.set(row.id, conversationFromRow(row));
+          added = true;
+        }
+        if (!added) return prev;
+        const drafts = prev.filter((c) => isDraftId(c.id));
+        const rest = [...byId.values()]
+          .filter((c) => !isDraftId(c.id))
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+        return [...drafts, ...rest];
+      });
+    } catch {
+      // Local filter still applies to already-loaded chats.
+    }
+  }, []);
+
+  const ensureConversationsByIds = useCallback(async (ids: string[]) => {
+    const have = new Set(conversationsRef.current.map((c) => c.id));
+    const missing = ids.filter((id) => id && !have.has(id));
+    if (missing.length === 0) return;
+    try {
+      const rows = await conversationsService.fetchConversationsByIds(missing);
+      if (rows.length === 0) return;
+      setConversations((prev) => {
+        const existing = new Set(prev.map((c) => c.id));
+        const additions = rows
+          .filter((row) => !existing.has(row.id))
+          .map((row) => conversationFromRow(row));
+        return additions.length > 0 ? [...prev, ...additions] : prev;
+      });
+    } catch {
+      // Pins/folders still render from the loaded page.
+    }
+  }, []);
+
+  const loadOlderMessages = useCallback(async (conversationId: string) => {
+    if (isDraftId(conversationId) || loadingOlderMessagesRef.current.has(conversationId)) return;
+    const conversation = conversationsRef.current.find((c) => c.id === conversationId);
+    if (!conversation?.messagesHasMore || conversation.messages.length === 0) return;
+    const oldest = conversation.messages[0];
+    loadingOlderMessagesRef.current.add(conversationId);
+    setLoadingOlderMessages(true);
+    try {
+      const { rows, hasMore } = await messagesService.fetchMessages(conversationId, {
+        beforeCreatedAt: new Date(oldest.createdAt).toISOString(),
+        beforeId: oldest.id,
+      });
+      const incoming = rows.filter((row) => row.id !== oldest.id);
+      updateConversation(conversationId, (current) => {
+        const seen = new Set(current.messages.map((m) => m.id));
+        const prepended = incoming
+          .filter((row) => !seen.has(row.id))
+          .map((row) => messageFromRow(row, current.subject));
+        if (prepended.length === 0) {
+          return { ...current, messagesHasMore: hasMore };
+        }
+        return {
+          ...current,
+          messages: [...prepended, ...current.messages],
+          messagesHasMore: hasMore,
+        };
+      });
+    } catch {
+      // Keep the loaded page.
+    } finally {
+      loadingOlderMessagesRef.current.delete(conversationId);
+      setLoadingOlderMessages(false);
+    }
+  }, [updateConversation]);
 
   const sendMessage = useCallback(
     async (payload: SendMessagePayload) => {
@@ -1614,6 +1757,103 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
     })();
   }, [userId, isOfflineDev, activeConversationId, removeMessage, runGeneration, runRagGeneration]);
 
+  const editAndResend = useCallback(
+    async (messageId: string, content: string) => {
+      const nextContent = content.trim();
+      if (!nextContent || !userId || busyRef.current || isGeneratingRef.current) return;
+      const conversationId = activeConversationId;
+      if (!conversationId) return;
+      const conversation = conversationsRef.current.find((item) => item.id === conversationId);
+      if (!conversation) return;
+
+      const messageIndex = conversation.messages.findIndex((message) => message.id === messageId);
+      const target = conversation.messages[messageIndex];
+      if (!target || target.role !== 'user' || target.content === nextContent) return;
+
+      const laterMessages = conversation.messages.slice(messageIndex + 1);
+      busyRef.current = true;
+      try {
+        if (!isOfflineDev) {
+          if (isDraftId(conversationId) || messageId.startsWith('temp-')) {
+            throw new Error('This message is still being saved. Please try again.');
+          }
+          await messagesService.updateUserMessage(messageId, nextContent);
+          await messagesService.deleteMessages(
+            laterMessages
+              .map((message) => message.id)
+              .filter((id) => !id.startsWith('temp-')),
+          );
+        }
+
+        const nextConversation: Conversation = {
+          ...conversation,
+          messages: [
+            ...conversation.messages.slice(0, messageIndex),
+            { ...target, content: nextContent },
+          ],
+          updatedAt: Date.now(),
+        };
+        conversationsRef.current = conversationsRef.current.map((item) =>
+          item.id === conversationId ? nextConversation : item,
+        );
+        setConversations((previous) =>
+          previous.map((item) => (item.id === conversationId ? nextConversation : item)),
+        );
+
+        const { accessToken } = isOfflineDev
+          ? { accessToken: undefined }
+          : await resolveAuthForSend();
+        const generation = lastRagByConversationRef.current[conversationId]
+          ? runRagGeneration(
+              conversationId,
+              lastSubjectByConversationRef.current[conversationId],
+              accessToken,
+              undefined,
+              lastLearningLevelByConversationRef.current[conversationId],
+            )
+          : runGeneration(
+              conversationId,
+              nextContent,
+              lastSubjectByConversationRef.current[conversationId],
+              lastMindMapByConversationRef.current[conversationId],
+              lastCodingModeByConversationRef.current[conversationId],
+              lastTutorModeByConversationRef.current[conversationId],
+              lastTutorLevelByConversationRef.current[conversationId],
+              lastLearningLevelByConversationRef.current[conversationId],
+              lastMathModeByConversationRef.current[conversationId],
+              lastBiologyModeByConversationRef.current[conversationId],
+              lastPhysicsModeByConversationRef.current[conversationId],
+              lastChemistryModeByConversationRef.current[conversationId],
+              lastGeographyModeByConversationRef.current[conversationId],
+              lastHistoryModeByConversationRef.current[conversationId],
+              lastEnglishModeByConversationRef.current[conversationId],
+              lastDzongkhaModeByConversationRef.current[conversationId],
+              lastTreeVizModeByConversationRef.current[conversationId],
+              undefined,
+              accessToken,
+            );
+        void generation
+          .catch((error) => {
+            showError(error instanceof Error ? error.message : 'Could not regenerate the reply.');
+          })
+          .finally(() => {
+            busyRef.current = false;
+          });
+      } catch (error) {
+        busyRef.current = false;
+        showError(error instanceof Error ? error.message : 'Could not edit this message.');
+        throw error;
+      }
+    },
+    [
+      activeConversationId,
+      isOfflineDev,
+      runGeneration,
+      runRagGeneration,
+      userId,
+    ],
+  );
+
   // ----------------------------------------------------------------------
   // Conversation management
   // ----------------------------------------------------------------------
@@ -1670,6 +1910,8 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
     const fresh = createDraftConversation();
     setConversations([fresh]);
     setRequestedConversationId(fresh.id);
+    conversationOffsetRef.current = 0;
+    setConversationsHasMore(false);
     if (userId && !isOfflineDev) {
       conversationsService.deleteAllConversations(userId).catch(() => {
         showError('Could not clear conversations on the server.');
@@ -1697,8 +1939,16 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
       clearAllConversations,
       sendMessage,
       regenerateLastReply,
+      editAndResend,
       stopGenerating,
       setRagDocumentScope,
+      conversationsHasMore,
+      loadingMoreConversations,
+      loadMoreConversations,
+      searchRemoteConversations,
+      ensureConversationsByIds,
+      loadingOlderMessages,
+      loadOlderMessages,
     }),
     [
       conversations,
@@ -1714,8 +1964,16 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
       clearAllConversations,
       sendMessage,
       regenerateLastReply,
+      editAndResend,
       stopGenerating,
       setRagDocumentScope,
+      conversationsHasMore,
+      loadingMoreConversations,
+      loadMoreConversations,
+      searchRemoteConversations,
+      ensureConversationsByIds,
+      loadingOlderMessages,
+      loadOlderMessages,
     ],
   );
 

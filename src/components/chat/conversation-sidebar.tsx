@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  FlatList,
+  Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -38,6 +40,13 @@ type GroupedChats = {
   label: string;
   items: Conversation[];
 };
+
+type SidebarListRow =
+  | { key: string; type: 'section'; label: string }
+  | { key: string; type: 'folder-header'; folderId: string; folderName: string; collapsed: boolean; count: number }
+  | { key: string; type: 'conversation'; conversation: Conversation; showPin?: boolean }
+  | { key: string; type: 'empty'; searching: boolean }
+  | { key: string; type: 'load-more' };
 
 function groupConversations(conversations: Conversation[]): GroupedChats[] {
   const now = new Date();
@@ -92,6 +101,11 @@ export function ConversationSidebar({
     setActiveConversation,
     createConversation,
     deleteConversation,
+    conversationsHasMore,
+    loadingMoreConversations,
+    loadMoreConversations,
+    searchRemoteConversations,
+    ensureConversationsByIds,
   } = useChat();
   const org = useSidebarOrg(user?.id);
 
@@ -101,6 +115,7 @@ export function ConversationSidebar({
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [folderDraft, setFolderDraft] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null);
   const isWeb = Platform.OS === 'web';
   const isPersistent = variant === 'persistent';
   const isOverlay = variant === 'overlay';
@@ -138,6 +153,77 @@ export function ConversationSidebar({
 
   const groups = useMemo(() => groupConversations(unfiled), [unfiled]);
 
+  const listRows = useMemo<SidebarListRow[]>(() => {
+    const rows: SidebarListRow[] = [];
+    if (pinnedConversations.length > 0) {
+      rows.push({ key: 'section-pinned', type: 'section', label: 'Pinned' });
+      for (const conversation of pinnedConversations) {
+        rows.push({
+          key: `conv-${conversation.id}`,
+          type: 'conversation',
+          conversation,
+          showPin: true,
+        });
+      }
+    }
+    for (const { folder, items } of folderSections) {
+      rows.push({
+        key: `folder-${folder.id}`,
+        type: 'folder-header',
+        folderId: folder.id,
+        folderName: folder.name,
+        collapsed: folder.collapsed,
+        count: items.length,
+      });
+      if (!folder.collapsed) {
+        for (const conversation of items) {
+          rows.push({
+            key: `conv-${conversation.id}`,
+            type: 'conversation',
+            conversation,
+          });
+        }
+      }
+    }
+    const empty =
+      groups.length === 0 &&
+      pinnedConversations.length === 0 &&
+      folderSections.every((section) => section.items.length === 0);
+    if (empty) {
+      rows.push({ key: 'empty', type: 'empty', searching: Boolean(query.trim()) });
+    } else {
+      for (const group of groups) {
+        rows.push({ key: `section-${group.label}`, type: 'section', label: group.label });
+        for (const conversation of group.items) {
+          rows.push({
+            key: `conv-${conversation.id}`,
+            type: 'conversation',
+            conversation,
+          });
+        }
+      }
+    }
+    if (conversationsHasMore && !query.trim()) {
+      rows.push({ key: 'load-more', type: 'load-more' });
+    }
+    return rows;
+  }, [
+    pinnedConversations,
+    folderSections,
+    groups,
+    query,
+    conversationsHasMore,
+  ]);
+
+  useEffect(() => {
+    const needle = query.trim();
+    if (needle.length < 2) return;
+    const timer = setTimeout(() => {
+      void searchRemoteConversations(needle);
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [query, searchRemoteConversations]);
+
   const conversationIdsKey = useMemo(
     () => conversations.map((c) => c.id).sort().join(','),
     [conversations],
@@ -145,10 +231,33 @@ export function ConversationSidebar({
 
   useEffect(() => {
     if (!org.ready) return;
+    const pinnedAndFiled = [
+      ...org.pinnedIds,
+      ...Object.keys(org.folderByConversationId),
+    ];
+    // During Fast Refresh (or a rolling web deploy), an already-mounted
+    // provider can briefly have the previous context shape.
+    if (typeof ensureConversationsByIds === 'function') {
+      void ensureConversationsByIds(pinnedAndFiled);
+    }
+    if (conversationsHasMore) return;
     org.pruneMissing(new Set(conversationIdsKey ? conversationIdsKey.split(',') : []));
     // Intentionally keyed by id list, not the whole org object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationIdsKey, org.ready, org.pruneMissing]);
+  }, [
+    conversationIdsKey,
+    org.ready,
+    org.pruneMissing,
+    conversationsHasMore,
+    ensureConversationsByIds,
+    org.pinnedIds,
+    org.folderByConversationId,
+  ]);
+
+  const handleEndReached = useCallback(() => {
+    if (query.trim() || !conversationsHasMore) return;
+    void loadMoreConversations();
+  }, [query, conversationsHasMore, loadMoreConversations]);
 
   const accountName = userLabel(
     user?.email,
@@ -179,13 +288,7 @@ export function ConversationSidebar({
 
   function confirmDelete(conversation: Conversation) {
     if (Platform.OS === 'web') {
-      if (
-        typeof window !== 'undefined' &&
-        !window.confirm(`Delete “${displayChatTitle(conversation.title)}”?`)
-      ) {
-        return;
-      }
-      deleteConversation(conversation.id);
+      setPendingDelete(conversation);
       return;
     }
     Alert.alert('Delete chat', `Delete "${displayChatTitle(conversation.title)}"?`, [
@@ -196,6 +299,13 @@ export function ConversationSidebar({
         onPress: () => deleteConversation(conversation.id),
       },
     ]);
+  }
+
+  function handleDeleteConfirmed() {
+    if (!pendingDelete) return;
+    const conversationId = pendingDelete.id;
+    setPendingDelete(null);
+    deleteConversation(conversationId);
   }
 
   function submitFolder() {
@@ -352,7 +462,6 @@ export function ConversationSidebar({
 
     return (
       <View
-        key={conversation.id}
         onPointerEnter={() => setHoveredId(conversation.id)}
         onPointerLeave={() =>
           setHoveredId((current) => (current === conversation.id ? null : current))
@@ -405,17 +514,27 @@ export function ConversationSidebar({
         </Pressable>
         {showActions ? (
           <Pressable
-            onPress={() => openChatActions(conversation)}
+            onPress={() =>
+              isWeb ? confirmDelete(conversation) : openChatActions(conversation)
+            }
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel={`Actions for ${conversation.title}`}
+            accessibilityLabel={
+              isWeb
+                ? `Delete ${displayChatTitle(conversation.title)}`
+                : `Actions for ${displayChatTitle(conversation.title)}`
+            }
             style={({ pressed }) => [
               styles.deleteHit,
               isMobileChrome && styles.deleteHitMobile,
               pressed && styles.pressed,
             ]}>
             <SymbolView
-              name={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
+              name={
+                isWeb
+                  ? { ios: 'trash', android: 'delete', web: 'delete' }
+                  : { ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }
+              }
               size={isMobileChrome ? 16 : 14}
               tintColor={theme.textSecondary}
             />
@@ -637,93 +756,104 @@ export function ConversationSidebar({
         ) : null}
       </View>
 
-      <ScrollView
+      <FlatList
         style={styles.list}
+        data={listRows}
+        keyExtractor={(item) => item.key}
+        initialNumToRender={18}
+        maxToRenderPerBatch={12}
+        windowSize={8}
+        onEndReached={handleEndReached}
+        onEndReachedThreshold={0.4}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={isMobileChrome ? styles.listContentMobile : undefined}
-        showsVerticalScrollIndicator={false}>
-        {pinnedConversations.length > 0 ? (
-          <View style={[styles.group, isMobileChrome && styles.groupMobile]}>
-            <ThemedText
-              type="small"
-              themeColor="textSecondary"
-              style={[styles.groupLabel, isMobileChrome && styles.groupLabelMobile]}>
-              Pinned
-            </ThemedText>
-            {pinnedConversations.map((conversation) =>
-              renderConversationRow(conversation, { showPin: true }),
-            )}
-          </View>
-        ) : null}
-
-        {folderSections.map(({ folder, items }) => (
-          <View key={folder.id} style={[styles.group, isMobileChrome && styles.groupMobile]}>
-            <Pressable
-              onPress={() => org.toggleFolderCollapsed(folder.id)}
-              onLongPress={() => openFolderActions(folder.id, folder.name)}
-              style={styles.folderHeader}>
-              <SymbolView
-                name={{
-                  ios: folder.collapsed ? 'chevron.right' : 'chevron.down',
-                  android: folder.collapsed ? 'chevron_right' : 'expand_more',
-                  web: folder.collapsed ? 'chevron_right' : 'expand_more',
-                }}
-                size={12}
-                tintColor={theme.textSecondary}
-              />
-              <SymbolView
-                name={{ ios: 'folder.fill', android: 'folder', web: 'folder' }}
-                size={13}
-                tintColor={theme.accent}
-              />
-              <ThemedText
-                type="small"
-                themeColor="textSecondary"
-                style={[styles.groupLabel, styles.folderLabel, isMobileChrome && styles.groupLabelMobile]}
-                numberOfLines={1}>
-                {folder.name}
-              </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary" style={styles.folderCount}>
-                {items.length}
-              </ThemedText>
-            </Pressable>
-            {folder.collapsed
-              ? null
-              : items.map((conversation) => renderConversationRow(conversation))}
-          </View>
-        ))}
-
-        {groups.length === 0 &&
-        pinnedConversations.length === 0 &&
-        folderSections.every((section) => section.items.length === 0) ? (
-          <View style={styles.emptyState}>
-            <View style={[styles.emptyIcon, { backgroundColor: theme.accentMuted }]}>
-              <SymbolView
-                name={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
-                size={18}
-                tintColor={theme.accent}
-              />
-            </View>
-            <ThemedText type="small" style={styles.emptyTitle}>
-              {query.trim() ? 'No chats found' : 'No conversations yet'}
-            </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary" style={styles.emptySub}>
-              {query.trim() ? 'Try a different search' : 'Start a new chat to begin'}
-            </ThemedText>
-          </View>
-        ) : (
-          groups.map((group) => (
-            <View key={group.label} style={[styles.group, isMobileChrome && styles.groupMobile]}>
-              <ThemedText
-                type="small"
-                themeColor="textSecondary"
-                style={[styles.groupLabel, isMobileChrome && styles.groupLabelMobile]}>
-                {group.label}
-              </ThemedText>
-              {group.items.map((conversation) => renderConversationRow(conversation))}
-            </View>
-          ))
-        )}
-      </ScrollView>
+        renderItem={({ item }) => {
+          if (item.type === 'section') {
+            return (
+              <View style={[styles.group, isMobileChrome && styles.groupMobile]}>
+                <ThemedText
+                  type="small"
+                  themeColor="textSecondary"
+                  style={[styles.groupLabel, isMobileChrome && styles.groupLabelMobile]}>
+                  {item.label}
+                </ThemedText>
+              </View>
+            );
+          }
+          if (item.type === 'folder-header') {
+            return (
+              <View style={[styles.group, isMobileChrome && styles.groupMobile]}>
+                <Pressable
+                  onPress={() => org.toggleFolderCollapsed(item.folderId)}
+                  onLongPress={() => openFolderActions(item.folderId, item.folderName)}
+                  style={styles.folderHeader}>
+                  <SymbolView
+                    name={{
+                      ios: item.collapsed ? 'chevron.right' : 'chevron.down',
+                      android: item.collapsed ? 'chevron_right' : 'expand_more',
+                      web: item.collapsed ? 'chevron_right' : 'expand_more',
+                    }}
+                    size={12}
+                    tintColor={theme.textSecondary}
+                  />
+                  <SymbolView
+                    name={{ ios: 'folder.fill', android: 'folder', web: 'folder' }}
+                    size={13}
+                    tintColor={theme.accent}
+                  />
+                  <ThemedText
+                    type="small"
+                    themeColor="textSecondary"
+                    style={[
+                      styles.groupLabel,
+                      styles.folderLabel,
+                      isMobileChrome && styles.groupLabelMobile,
+                    ]}
+                    numberOfLines={1}>
+                    {item.folderName}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.folderCount}>
+                    {item.count}
+                  </ThemedText>
+                </Pressable>
+              </View>
+            );
+          }
+          if (item.type === 'empty') {
+            return (
+              <View style={styles.emptyState}>
+                <View style={[styles.emptyIcon, { backgroundColor: theme.accentMuted }]}>
+                  <SymbolView
+                    name={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }}
+                    size={18}
+                    tintColor={theme.accent}
+                  />
+                </View>
+                <ThemedText type="small" style={styles.emptyTitle}>
+                  {item.searching ? 'No chats found' : 'No conversations yet'}
+                </ThemedText>
+                <ThemedText type="small" themeColor="textSecondary" style={styles.emptySub}>
+                  {item.searching ? 'Try a different search' : 'Start a new chat to begin'}
+                </ThemedText>
+              </View>
+            );
+          }
+          if (item.type === 'load-more') {
+            return (
+              <View style={styles.loadMoreRow}>
+                {loadingMoreConversations ? (
+                  <ActivityIndicator size="small" color={theme.textSecondary} />
+                ) : (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Scroll for older chats
+                  </ThemedText>
+                )}
+              </View>
+            );
+          }
+          return renderConversationRow(item.conversation, { showPin: item.showPin });
+        }}
+      />
 
       <Pressable
         onPress={handleSettings}
@@ -780,6 +910,77 @@ export function ConversationSidebar({
           tintColor={theme.textSecondary}
         />
       </Pressable>
+
+      <Modal
+        visible={pendingDelete !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPendingDelete(null)}>
+        <View style={styles.modalOverlay}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cancel deleting chat"
+            onPress={() => setPendingDelete(null)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            accessibilityRole="alert"
+            style={[
+              styles.deleteModal,
+              {
+                backgroundColor: theme.background,
+                borderColor: theme.headerBorder,
+              },
+            ]}>
+            <View style={styles.deleteModalIcon}>
+              <SymbolView
+                name={{ ios: 'trash.fill', android: 'delete', web: 'delete' }}
+                size={21}
+                tintColor="#DC2626"
+              />
+            </View>
+            <ThemedText style={styles.deleteModalTitle}>Delete this chat?</ThemedText>
+            <ThemedText
+              type="small"
+              themeColor="textSecondary"
+              style={styles.deleteModalMessage}>
+              “{pendingDelete ? displayChatTitle(pendingDelete.title) : ''}” and its messages will
+              be permanently deleted. This action cannot be undone.
+            </ThemedText>
+            <View style={styles.deleteModalActions}>
+              <Pressable
+                onPress={() => setPendingDelete(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+                style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                  styles.deleteModalButton,
+                  {
+                    backgroundColor:
+                      hovered || pressed ? theme.backgroundSelected : theme.backgroundElement,
+                    borderColor: theme.composerBorder,
+                  },
+                ]}>
+                <ThemedText type="small" style={styles.deleteModalButtonLabel}>
+                  Cancel
+                </ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={handleDeleteConfirmed}
+                accessibilityRole="button"
+                accessibilityLabel="Permanently delete chat"
+                style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                  styles.deleteModalButton,
+                  styles.deleteModalConfirm,
+                  { opacity: pressed ? 0.82 : hovered ? 0.92 : 1 },
+                ]}>
+                <ThemedText type="small" style={styles.deleteModalConfirmLabel}>
+                  Delete chat
+                </ThemedText>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1039,6 +1240,10 @@ const styles = StyleSheet.create({
   listContentMobile: {
     paddingBottom: Spacing.one,
   },
+  loadMoreRow: {
+    alignItems: 'center',
+    paddingVertical: Spacing.three,
+  },
   emptyState: {
     alignItems: 'center',
     paddingHorizontal: Spacing.three,
@@ -1178,6 +1383,80 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
+  },
+  modalOverlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+  },
+  deleteModal: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 24,
+    alignItems: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.18,
+    shadowRadius: 30,
+    elevation: 12,
+  },
+  deleteModalIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    backgroundColor: '#FEE2E2',
+  },
+  deleteModalTitle: {
+    fontSize: 19,
+    lineHeight: 25,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    textAlign: 'center',
+  },
+  deleteModalMessage: {
+    maxWidth: 340,
+    marginTop: 8,
+    fontSize: 13,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  deleteModalActions: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 24,
+  },
+  deleteModalButton: {
+    minWidth: 104,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({
+      web: { cursor: 'pointer' },
+    }),
+  },
+  deleteModalButtonLabel: {
+    fontWeight: '600',
+  },
+  deleteModalConfirm: {
+    minWidth: 120,
+    borderWidth: 0,
+    backgroundColor: '#DC2626',
+  },
+  deleteModalConfirmLabel: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   accountRow: {
     flexDirection: 'row',

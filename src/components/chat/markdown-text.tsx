@@ -1,6 +1,15 @@
+import * as Clipboard from 'expo-clipboard';
 import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type TextStyle,
+} from 'react-native';
 import Markdown, { type ASTNode, type RenderRules } from 'react-native-markdown-display';
 import Animated, {
   Easing,
@@ -369,6 +378,123 @@ function getFenceLanguage(node: ASTNode): string {
 // Table
 // ---------------------------------------------------------------------------
 
+function getTableRows(node: ASTNode): string[][] {
+  const rows: string[][] = [];
+
+  function visit(current: ASTNode) {
+    if (current.type === 'tr') {
+      const cells = (current.children ?? [])
+        .filter((child) => child.type === 'th' || child.type === 'td')
+        .map((cell) => flattenAstText(cell).replace(/\s+/g, ' ').trim());
+      if (cells.length) rows.push(cells);
+      return;
+    }
+    for (const child of current.children ?? []) visit(child);
+  }
+
+  visit(node);
+  return rows;
+}
+
+function LearningTable({
+  node,
+  children,
+  theme,
+  border,
+}: {
+  node: ASTNode;
+  children: ReactNode;
+  theme: Theme;
+  border: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const rows = useMemo(() => getTableRows(node), [node]);
+  const columnCount = rows[0]?.length ?? 0;
+  const dataRowCount = Math.max(0, rows.length - 1);
+
+  async function handleCopy() {
+    const tableText = rows.map((row) => row.join('\t')).join('\n');
+    if (!tableText) return;
+    await Clipboard.setStringAsync(tableText);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <View
+      style={[
+        tableStyles.card,
+        {
+          borderColor: border,
+          backgroundColor: theme.background,
+        },
+      ]}>
+      <View
+        style={[
+          tableStyles.toolbar,
+          {
+            backgroundColor: withAlpha(theme.accent, 0.055),
+            borderBottomColor: border,
+          },
+        ]}>
+        <View style={tableStyles.toolbarTitleGroup}>
+          <View style={[tableStyles.studyDot, { backgroundColor: theme.accent }]} />
+          <View>
+            <Text style={[tableStyles.toolbarTitle, { color: theme.proseHeading }]}>
+              Study table
+            </Text>
+            <Text style={[tableStyles.toolbarMeta, { color: theme.textSecondary }]}>
+              {dataRowCount} {dataRowCount === 1 ? 'row' : 'rows'} · {columnCount}{' '}
+              {columnCount === 1 ? 'column' : 'columns'}
+            </Text>
+          </View>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Copy table"
+          hitSlop={6}
+          onPress={() => void handleCopy()}
+          style={({ pressed }) => [
+            tableStyles.copyButton,
+            {
+              backgroundColor: copied ? theme.accentMuted : theme.background,
+              borderColor: copied ? theme.accent : border,
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}>
+          <Text style={[tableStyles.copyButtonText, { color: theme.accent }]}>
+            {copied ? 'Copied' : 'Copy table'}
+          </Text>
+        </Pressable>
+      </View>
+
+      <ScrollView
+        horizontal
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator
+        style={tableStyles.scrollView}
+        contentContainerStyle={tableStyles.scrollContent}>
+        <View style={[tableStyles.table, { backgroundColor: theme.background }]}>
+          {children}
+        </View>
+      </ScrollView>
+
+      <View
+        style={[
+          tableStyles.learningHint,
+          {
+            backgroundColor: withAlpha(theme.accent, 0.025),
+            borderTopColor: border,
+          },
+        ]}>
+        <Text style={[tableStyles.learningHintText, { color: theme.textSecondary }]}>
+          Compare each row across the columns to spot key differences.
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /**
  * Renders a full markdown table with clean borders, sticky header, and
  * horizontal scroll support for wide tables.
@@ -378,27 +504,23 @@ function getFenceLanguage(node: ASTNode): string {
  * the right container views with theme colours.
  */
 function createTableRules(theme: Theme, stableKey: typeof buildStableKey): RenderRules {
-  const border = theme.codeBorder;
-  const headerBg = theme.backgroundElement;
-  const altRowBg = theme.chatSurface;
+  const border = withAlpha(theme.accent, 0.22);
+  const rowBorder = withAlpha(theme.accent, 0.11);
+  const headerDivider = withAlpha(theme.accent, 0.16);
+  const headerBg = withAlpha(theme.accent, 0.14);
+  const altRowBg = withAlpha(theme.accent, 0.035);
+  const firstColumnBg = withAlpha(theme.accent, 0.075);
 
   return {
     // Outermost wrapper: scroll horizontally if the table is wide
     table: (node, children, parentNodes) => (
-      <ScrollView
+      <LearningTable
         key={stableKey(node, parentNodes)}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={[tableStyles.scrollView]}
-        contentContainerStyle={tableStyles.scrollContent}>
-        <View
-          style={[
-            tableStyles.table,
-            { borderColor: border },
-          ]}>
-          {children}
-        </View>
-      </ScrollView>
+        node={node}
+        theme={theme}
+        border={border}>
+        {children}
+      </LearningTable>
     ),
 
     // Table header section
@@ -433,7 +555,10 @@ function createTableRules(theme: Theme, stableKey: typeof buildStableKey): Rende
           key={stableKey(node, parentNodes)}
           style={[
             tableStyles.tr,
-            !isLast && { borderBottomColor: border, borderBottomWidth: StyleSheet.hairlineWidth },
+            !isLast && {
+              borderBottomColor: rowBorder,
+              borderBottomWidth: StyleSheet.hairlineWidth,
+            },
             isEven && { backgroundColor: altRowBg },
           ]}>
           {children}
@@ -444,6 +569,7 @@ function createTableRules(theme: Theme, stableKey: typeof buildStableKey): Rende
     // Header cell
     th: (node, children, parentNodes) => {
       const parent = parentNodes[0];
+      const columnCount = Array.isArray(parent?.children) ? parent.children.length : 0;
       const isLast =
         parent && Array.isArray(parent.children)
           ? node.index === parent.children.length - 1
@@ -454,7 +580,11 @@ function createTableRules(theme: Theme, stableKey: typeof buildStableKey): Rende
           key={stableKey(node, parentNodes)}
           style={[
             tableStyles.th,
-            !isLast && { borderRightColor: border, borderRightWidth: StyleSheet.hairlineWidth },
+            columnCount <= 3 ? tableStyles.compactCell : tableStyles.wideCell,
+            !isLast && {
+              borderRightColor: headerDivider,
+              borderRightWidth: StyleSheet.hairlineWidth,
+            },
           ]}>
           {children}
         </View>
@@ -464,6 +594,7 @@ function createTableRules(theme: Theme, stableKey: typeof buildStableKey): Rende
     // Data cell
     td: (node, children, parentNodes) => {
       const parent = parentNodes[0];
+      const columnCount = Array.isArray(parent?.children) ? parent.children.length : 0;
       const isLast =
         parent && Array.isArray(parent.children)
           ? node.index === parent.children.length - 1
@@ -474,7 +605,12 @@ function createTableRules(theme: Theme, stableKey: typeof buildStableKey): Rende
           key={stableKey(node, parentNodes)}
           style={[
             tableStyles.td,
-            !isLast && { borderRightColor: border, borderRightWidth: StyleSheet.hairlineWidth },
+            columnCount <= 3 ? tableStyles.compactCell : tableStyles.wideCell,
+            node.index === 0 && { backgroundColor: firstColumnBg },
+            !isLast && {
+              borderRightColor: rowBorder,
+              borderRightWidth: StyleSheet.hairlineWidth,
+            },
           ]}>
           {children}
         </View>
@@ -693,7 +829,7 @@ function createMarkdownStyles(theme: Theme, textColor?: string) {
     thead: {},
     tbody: {},
     th: {
-      color: theme.text,
+      color: textColor ?? theme.text,
       fontWeight: '700',
       fontSize: 14,
       lineHeight: 20,
@@ -1012,36 +1148,112 @@ const wrapperStyles = StyleSheet.create({
 });
 
 const tableStyles = StyleSheet.create({
-  scrollView: {
+  card: {
+    width: '100%',
+    maxWidth: '100%',
+    alignSelf: 'stretch',
     marginVertical: Spacing.two,
+    borderWidth: 1,
+    borderRadius: 14,
+    overflow: 'hidden',
+    ...Platform.select({
+      web: {
+        boxShadow: '0 4px 16px rgba(15, 23, 42, 0.07)',
+      },
+      default: {
+        elevation: 2,
+      },
+    }),
+  },
+  toolbar: {
+    minHeight: 58,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  toolbarTitleGroup: {
+    minWidth: 0,
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  studyDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+  },
+  toolbarTitle: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  toolbarMeta: {
+    marginTop: 1,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  copyButton: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  copyButtonText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+  },
+  scrollView: {
+    width: '100%',
+    maxWidth: '100%',
+    alignSelf: 'stretch',
   },
   scrollContent: {
     flexGrow: 1,
+    minWidth: '100%',
   },
   table: {
-    borderWidth: 1,
-    borderRadius: 10,
-    overflow: 'hidden',
     alignSelf: 'flex-start',
     minWidth: '100%',
   },
-  thead: {},
+  thead: {
+    overflow: 'hidden',
+  },
   tbody: {},
   tr: {
     flexDirection: 'row',
   },
   th: {
-    paddingVertical: 10,
+    paddingVertical: 12,
     paddingHorizontal: Spacing.three,
-    minWidth: 100,
-    flexShrink: 0,
     justifyContent: 'center',
   },
   td: {
     paddingVertical: 10,
     paddingHorizontal: Spacing.three,
-    minWidth: 100,
-    flexShrink: 0,
     justifyContent: 'center',
+  },
+  compactCell: {
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 110,
+  },
+  wideCell: {
+    width: 168,
+    flexShrink: 0,
+  },
+  learningHint: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  learningHintText: {
+    fontSize: 12,
+    lineHeight: 17,
   },
 });

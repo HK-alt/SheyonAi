@@ -153,8 +153,11 @@ export function ChatScreen({
     isGenerating,
     sendMessage,
     regenerateLastReply,
+    editAndResend,
     stopGenerating,
     createConversation,
+    loadOlderMessages,
+    loadingOlderMessages,
   } = useChat();
   const { learningLevel } = useAppSettings();
 
@@ -197,6 +200,11 @@ export function ChatScreen({
 
   const messages = activeConversation?.messages ?? [];
   const showEmptyState = messages.length === 0 && !isTyping;
+
+  const handleLoadOlder = useCallback(() => {
+    if (!activeConversationId) return;
+    void loadOlderMessages(activeConversationId);
+  }, [activeConversationId, loadOlderMessages]);
 
   useEffect(() => {
     setHeaderVisible(true);
@@ -727,7 +735,9 @@ export function ChatScreen({
       isTyping={isTyping}
       typingStage={typingStage}
       streamingMessageId={streamingMessageId}
+      isGenerating={isGenerating}
       onRegenerate={regenerateLastReply}
+      onEditMessage={editAndResend}
       onMindMapNodeSelect={handleNodeSelect}
       onMindMapExpand={handleExpandMap}
       onWebsitePreviewExpand={handleExpandPreview}
@@ -739,6 +749,9 @@ export function ChatScreen({
       onQuizReview={subject === 'personal' ? handleQuizReview : undefined}
       onCoachReply={subject === 'personal' ? handleCoachReply : undefined}
       onHeaderVisibilityChange={setHeaderVisible}
+      hasMoreOlder={Boolean(activeConversation?.messagesHasMore)}
+      loadingOlder={loadingOlderMessages}
+      onLoadOlder={handleLoadOlder}
     />
   );
 

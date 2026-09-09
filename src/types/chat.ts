@@ -153,6 +153,8 @@ export type Conversation = {
   subject?: Subject;
   /** True once messages have been fetched from Supabase (or never need to be). */
   messagesLoaded?: boolean;
+  /** True when older messages exist beyond the loaded page. */
+  messagesHasMore?: boolean;
 };
 
 export type TypingStage = 'thinking' | 'writing' | 'translating' | 'polishing' | 'finishing';

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
+  Pressable,
   StyleSheet,
   View,
 } from 'react-native';
 
 import { MessageBubble } from '@/components/chat/message-bubble';
 import { TypingIndicator } from '@/components/chat/typing-indicator';
+import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import type { MindElixirData } from '@/subject/mind-map-types';
 import type { ParsedAnatomy } from '@/subject/biology-lab/anatomy-parser';
@@ -32,7 +35,9 @@ type MessageListProps = {
   isTyping: boolean;
   typingStage?: TypingStage;
   streamingMessageId?: string | null;
+  isGenerating?: boolean;
   onRegenerate?: () => void;
+  onEditMessage?: (messageId: string, content: string) => Promise<void>;
   onMindMapNodeSelect?: (topic: string) => void;
   onMindMapExpand?: (messageId: string, data: MindElixirData) => void;
   onWebsitePreviewExpand?: (messageId: string, preview: ParsedWebsitePreview) => void;
@@ -45,6 +50,9 @@ type MessageListProps = {
   onCoachReply?: (text: string) => void;
   /** Hide on scroll down, show on scroll up (user-driven only). */
   onHeaderVisibilityChange?: (visible: boolean) => void;
+  hasMoreOlder?: boolean;
+  loadingOlder?: boolean;
+  onLoadOlder?: () => void;
 };
 
 export function MessageList({
@@ -52,7 +60,9 @@ export function MessageList({
   isTyping,
   typingStage,
   streamingMessageId,
+  isGenerating = false,
   onRegenerate,
+  onEditMessage,
   onMindMapNodeSelect,
   onMindMapExpand,
   onWebsitePreviewExpand,
@@ -64,6 +74,9 @@ export function MessageList({
   onQuizReview,
   onCoachReply,
   onHeaderVisibilityChange,
+  hasMoreOlder,
+  loadingOlder,
+  onLoadOlder,
 }: MessageListProps) {
   const listRef = useRef<FlatList<Message>>(null);
 
@@ -80,6 +93,10 @@ export function MessageList({
   const userScrollingRef = useRef(false);
   const programmaticScrollRef = useRef(false);
   const programmaticClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevLastMessageIdRef = useRef<string | undefined>(undefined);
+  const prevLengthRef = useRef(0);
+  const loadOlderLockRef = useRef(false);
+  const prependAdjustRef = useRef<number | null>(null);
 
   const setHeaderVisible = useCallback(
     (visible: boolean) => {
@@ -94,6 +111,17 @@ export function MessageList({
 
   useEffect(() => {
     if (messages.length === 0 && !isTyping) return;
+    const lastId = lastMessage?.id;
+    const prepended =
+      messages.length > prevLengthRef.current &&
+      prevLastMessageIdRef.current !== undefined &&
+      lastId === prevLastMessageIdRef.current;
+    prevLengthRef.current = messages.length;
+    prevLastMessageIdRef.current = lastId;
+    if (prepended && !isTyping && !streamingMessageId) {
+      prependAdjustRef.current = lastContentHeightRef.current;
+      return;
+    }
 
     if (scrollRafRef.current !== null) {
       cancelAnimationFrame(scrollRafRef.current);
@@ -117,7 +145,7 @@ export function MessageList({
         scrollRafRef.current = null;
       }
     };
-  }, [messages.length, isTyping, streamingMessageId]);
+  }, [messages.length, isTyping, streamingMessageId, lastMessage?.id]);
 
   useEffect(() => {
     return () => {
@@ -156,6 +184,18 @@ export function MessageList({
       if (y <= TOP_SHOW_OFFSET) {
         accumulatedDyRef.current = 0;
         setHeaderVisible(true);
+        if (
+          hasMoreOlder &&
+          onLoadOlder &&
+          !loadingOlder &&
+          !loadOlderLockRef.current
+        ) {
+          loadOlderLockRef.current = true;
+          onLoadOlder();
+          setTimeout(() => {
+            loadOlderLockRef.current = false;
+          }, 800);
+        }
         return;
       }
 
@@ -187,19 +227,55 @@ export function MessageList({
         setHeaderVisible(true);
       }
     },
-    [setHeaderVisible],
+    [setHeaderVisible, hasMoreOlder, loadingOlder, onLoadOlder],
   );
 
   return (
     <FlatList
       ref={listRef}
       data={messages}
+      extraData={`${streamingMessageId ?? ''}:${loadingOlder ? '1' : '0'}`}
       keyExtractor={(item) => item.id}
-      renderItem={({ item }) => (
+      initialNumToRender={16}
+      maxToRenderPerBatch={8}
+      windowSize={7}
+      onContentSizeChange={(_w, h) => {
+        const pending = prependAdjustRef.current;
+        if (pending != null && h > pending) {
+          listRef.current?.scrollToOffset({
+            offset: lastOffsetYRef.current + (h - pending),
+            animated: false,
+          });
+        }
+        prependAdjustRef.current = null;
+        lastContentHeightRef.current = h;
+      }}
+      ListHeaderComponent={
+        hasMoreOlder ? (
+          <Pressable
+            onPress={onLoadOlder}
+            disabled={loadingOlder}
+            accessibilityRole="button"
+            accessibilityLabel="Load earlier messages"
+            style={({ pressed }) => [styles.loadOlder, pressed && styles.loadOlderPressed]}>
+            {loadingOlder ? (
+              <ActivityIndicator size="small" />
+            ) : (
+              <ThemedText type="small" themeColor="textSecondary">
+                Load earlier messages
+              </ThemedText>
+            )}
+          </Pressable>
+        ) : null
+      }
+      renderItem={({ item, index }) => (
         <MessageBubble
           message={item}
           isStreaming={item.id === streamingMessageId}
           isLastAssistant={item.id === lastAssistantId}
+          hasLaterMessages={index < messages.length - 1}
+          canEdit={!isGenerating && !item.id.startsWith('temp-') && !!onEditMessage}
+          onEditMessage={onEditMessage}
           onRegenerate={onRegenerate}
           onMindMapNodeSelect={onMindMapNodeSelect}
           onMindMapExpand={onMindMapExpand}
@@ -258,6 +334,15 @@ const styles = StyleSheet.create({
         paddingBottom: Spacing.four,
       },
     }),
+  },
+  loadOlder: {
+    alignSelf: 'center',
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    marginBottom: Spacing.two,
+  },
+  loadOlderPressed: {
+    opacity: 0.6,
   },
   typingRow: {
     alignItems: 'flex-start',

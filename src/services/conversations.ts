@@ -1,14 +1,51 @@
+import { CONVERSATION_PAGE_SIZE } from '@/lib/chat-pagination';
 import { supabase } from '@/lib/supabase';
 import type { ConversationRow } from '@/types/database';
 
-/** Most recently active conversations first. */
-export async function fetchConversations(): Promise<ConversationRow[]> {
+function escapeIlike(value: string) {
+  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+}
+
+export async function fetchConversations(options?: {
+  offset?: number;
+  limit?: number;
+}): Promise<{ rows: ConversationRow[]; hasMore: boolean }> {
+  const limit = options?.limit ?? CONVERSATION_PAGE_SIZE;
+  const offset = options?.offset ?? 0;
   const { data, error } = await supabase
     .from('conversations')
     .select('*')
-    .order('updated_at', { ascending: false });
+    .order('updated_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(offset, offset + limit - 1);
   if (error) throw new Error(`Failed to load conversations: ${error.message}`);
-  return data;
+  const rows = data ?? [];
+  return { rows, hasMore: rows.length === limit };
+}
+
+export async function fetchConversationsByIds(ids: string[]): Promise<ConversationRow[]> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) return [];
+  const { data, error } = await supabase.from('conversations').select('*').in('id', unique);
+  if (error) throw new Error(`Failed to load conversations: ${error.message}`);
+  return data ?? [];
+}
+
+/** Title search across the user's chats (RLS-scoped), newest first. */
+export async function searchConversations(
+  query: string,
+  limit = 40,
+): Promise<ConversationRow[]> {
+  const needle = query.trim();
+  if (!needle) return [];
+  const { data, error } = await supabase
+    .from('conversations')
+    .select('*')
+    .ilike('title', `%${escapeIlike(needle)}%`)
+    .order('updated_at', { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(`Failed to search conversations: ${error.message}`);
+  return data ?? [];
 }
 
 export async function createConversation(

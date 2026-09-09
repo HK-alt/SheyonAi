@@ -4,7 +4,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AuthProvider, useAuthContext } from '@/context/auth-context';
-import { ChatProvider } from '@/context/chat-context';
+import { SessionChatProvider } from '@/context/session-chat-provider';
 import { AppSettingsProvider } from '@/context/app-settings-context';
 import {
   ThemePreferenceProvider,
@@ -50,9 +50,9 @@ export default function RootLayout() {
       <ThemePreferenceProvider>
         <AppSettingsProvider>
           <AuthProvider>
-            <ChatProvider>
+            <SessionChatProvider>
               <RootNavigator />
-            </ChatProvider>
+            </SessionChatProvider>
           </AuthProvider>
         </AppSettingsProvider>
       </ThemePreferenceProvider>

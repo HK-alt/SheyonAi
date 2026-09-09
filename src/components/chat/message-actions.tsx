@@ -1,6 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -8,19 +9,75 @@ import { useTheme } from '@/hooks/use-theme';
 
 type MessageActionsProps = {
   content: string;
-  canRegenerate: boolean;
-  onRegenerate: () => void;
+  variant?: 'user' | 'assistant';
+  visible?: boolean;
+  canRegenerate?: boolean;
+  onRegenerate?: () => void;
+  canEdit?: boolean;
+  onEdit?: () => void;
   keyTerms?: string[];
 };
 
+const ACTION_ICONS = {
+  copy: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
+  keys: { ios: 'key', android: 'key', web: 'key' },
+  regenerate: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
+  edit: { ios: 'pencil', android: 'edit', web: 'edit' },
+} as const;
+
+function ActionButton({
+  label,
+  icon,
+  active = false,
+  onPress,
+  onFocusChange,
+}: {
+  label: string;
+  icon: (typeof ACTION_ICONS)[keyof typeof ACTION_ICONS];
+  active?: boolean;
+  onPress: () => void;
+  onFocusChange: (focused: boolean) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      onFocus={() => onFocusChange(true)}
+      onBlur={() => onFocusChange(false)}
+      hitSlop={6}
+      style={({ pressed, hovered }) => [
+        styles.action,
+        {
+          backgroundColor: hovered ? theme.backgroundElement : 'transparent',
+          borderColor: hovered ? theme.composerBorder : 'transparent',
+        },
+        pressed && styles.pressed,
+      ]}>
+      <SymbolView
+        name={icon}
+        size={15}
+        tintColor={active ? theme.accent : theme.actionIcon}
+        weight="medium"
+      />
+    </Pressable>
+  );
+}
+
 export function MessageActions({
   content,
-  canRegenerate,
+  variant = 'assistant',
+  visible = true,
+  canRegenerate = false,
   onRegenerate,
+  canEdit = false,
+  onEdit,
   keyTerms = [],
 }: MessageActionsProps) {
   const theme = useTheme();
   const [copied, setCopied] = useState<'all' | 'keys' | null>(null);
+  const [hasFocus, setHasFocus] = useState(false);
 
   async function handleCopy() {
     await Clipboard.setStringAsync(content);
@@ -35,35 +92,50 @@ export function MessageActions({
   }
 
   return (
-    <View style={styles.row}>
-      <Pressable
+    <View
+      accessibilityLabel={`${variant} message actions`}
+      style={[
+        styles.row,
+        variant === 'user' && styles.userRow,
+        Platform.OS === 'web' && !visible && !hasFocus && styles.hiddenWeb,
+      ]}>
+      <ActionButton
+        label={copied === 'all' ? 'Message copied' : 'Copy message'}
+        icon={ACTION_ICONS.copy}
+        active={copied === 'all'}
         onPress={handleCopy}
-        hitSlop={6}
-        style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
-        <ThemedText type="small" style={{ color: copied === 'all' ? theme.text : theme.actionIcon }}>
-          {copied === 'all' ? 'Copied' : 'Copy'}
-        </ThemedText>
-      </Pressable>
+        onFocusChange={setHasFocus}
+      />
       {keyTerms.length > 0 && (
-        <Pressable
+        <ActionButton
+          label={copied === 'keys' ? 'Key terms copied' : 'Copy key terms'}
+          icon={ACTION_ICONS.keys}
+          active={copied === 'keys'}
           onPress={handleCopyKeys}
-          hitSlop={6}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
-          <ThemedText type="small" style={{ color: copied === 'keys' ? theme.text : theme.actionIcon }}>
-            {copied === 'keys' ? 'Copied keys' : 'Copy keys'}
-          </ThemedText>
-        </Pressable>
+          onFocusChange={setHasFocus}
+        />
       )}
-      {canRegenerate && (
-        <Pressable
+      {canEdit && onEdit ? (
+        <ActionButton
+          label="Edit message"
+          icon={ACTION_ICONS.edit}
+          onPress={onEdit}
+          onFocusChange={setHasFocus}
+        />
+      ) : null}
+      {canRegenerate && onRegenerate ? (
+        <ActionButton
+          label="Regenerate response"
+          icon={ACTION_ICONS.regenerate}
           onPress={onRegenerate}
-          hitSlop={6}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
-          <ThemedText type="small" style={{ color: theme.actionIcon }}>
-            Regenerate
-          </ThemedText>
-        </Pressable>
-      )}
+          onFocusChange={setHasFocus}
+        />
+      ) : null}
+      {copied ? (
+        <ThemedText type="small" style={[styles.status, { color: theme.textSecondary }]}>
+          {copied === 'keys' ? 'Keys copied' : 'Copied'}
+        </ThemedText>
+      ) : null}
     </View>
   );
 }
@@ -71,13 +143,37 @@ export function MessageActions({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    gap: Spacing.three,
-    marginTop: Spacing.two,
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: Spacing.half,
+    minHeight: 30,
+    marginTop: Spacing.one,
+  },
+  userRow: {
+    alignSelf: 'flex-end',
+  },
+  hiddenWeb: {
+    opacity: 0,
   },
   action: {
-    paddingVertical: Spacing.half,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({
+      web: { cursor: 'pointer' },
+    }),
   },
   pressed: {
-    opacity: 0.6,
+    opacity: 0.55,
+    transform: [{ scale: 0.96 }],
+  },
+  status: {
+    marginLeft: Spacing.half,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
   },
 });

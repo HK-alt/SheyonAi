@@ -1,4 +1,6 @@
 import katex from 'katex';
+
+import '@/lib/katex-css';
 import {
   createKaTeXHTML,
 } from '@adheil_gupta/react-native-latex-renderer';

@@ -1,3 +1,4 @@
+import { MESSAGE_PAGE_SIZE } from '@/lib/chat-pagination';
 import { supabase } from '@/lib/supabase';
 import type { MessageAttachment } from '@/types/chat';
 import type { MessageRow } from '@/types/database';
@@ -14,15 +15,30 @@ export function sanitizeAttachmentsForDb(
   }));
 }
 
-/** Oldest first, ready for rendering. */
-export async function fetchMessages(conversationId: string): Promise<MessageRow[]> {
-  const { data, error } = await supabase
+/** Newest page first from the server, then reversed so the UI can render oldest → newest. */
+export async function fetchMessages(
+  conversationId: string,
+  options?: { beforeCreatedAt?: string; beforeId?: string; limit?: number },
+): Promise<{ rows: MessageRow[]; hasMore: boolean }> {
+  const limit = options?.limit ?? MESSAGE_PAGE_SIZE;
+  let query = supabase
     .from('messages')
     .select('*')
     .eq('conversation_id', conversationId)
-    .order('created_at', { ascending: true });
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit + 1);
+
+  if (options?.beforeCreatedAt) {
+    query = query.lt('created_at', options.beforeCreatedAt);
+  }
+
+  const { data, error } = await query;
   if (error) throw new Error(`Failed to load messages: ${error.message}`);
-  return data;
+  const fetched = data ?? [];
+  const hasMore = fetched.length > limit;
+  const page = hasMore ? fetched.slice(0, limit) : fetched;
+  return { rows: page.reverse(), hasMore };
 }
 
 /**
@@ -64,4 +80,24 @@ export async function insertUserMessage(
 export async function deleteMessage(id: string): Promise<void> {
   const { error } = await supabase.from('messages').delete().eq('id', id);
   if (error) throw new Error(`Failed to delete message: ${error.message}`);
+}
+
+/** Updates only user-authored content; RLS rejects assistant message updates. */
+export async function updateUserMessage(id: string, content: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('messages')
+    .update({ content })
+    .eq('id', id)
+    .eq('role', 'user')
+    .select('id')
+    .single();
+  if (error || !data) {
+    throw new Error(`Failed to update message: ${error?.message ?? 'message not found'}`);
+  }
+}
+
+export async function deleteMessages(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const { error } = await supabase.from('messages').delete().in('id', ids);
+  if (error) throw new Error(`Failed to replace later replies: ${error.message}`);
 }
