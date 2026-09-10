@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AssistantAvatar } from '@/components/chat/assistant-avatar';
+import { BrandLogo } from '@/components/brand-logo';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -143,7 +143,7 @@ export default function SignInScreen() {
           <ActivityIndicator size="small" color={theme.sendButtonIcon} />
         ) : (
           <ThemedText type="smallBold" style={{ color: theme.sendButtonIcon }}>
-            Continue with Google
+            Start with Google
           </ThemedText>
         )}
       </Pressable>
@@ -160,7 +160,7 @@ export default function SignInScreen() {
         {pendingProvider === 'apple' ? (
           <ActivityIndicator size="small" color={theme.text} />
         ) : (
-          <ThemedText type="smallBold">Continue with Apple</ThemedText>
+          <ThemedText type="smallBold">Start with Apple</ThemedText>
         )}
       </Pressable>
 
@@ -194,12 +194,15 @@ export default function SignInScreen() {
             },
           ]}>
           <View style={styles.webHero}>
-            <AssistantAvatar size={48} />
+            <BrandLogo size={72} rounded={18} />
             <ThemedText type="subtitle" style={styles.webTitle}>
-              Sheyon Ai
+              SheyonAI
             </ThemedText>
             <ThemedText themeColor="textSecondary" style={styles.tagline}>
-              Your AI assistant
+              Homework help, explained step-by-step.
+            </ThemedText>
+            <ThemedText themeColor="textSecondary" type="small" style={styles.supporting}>
+              Ask questions, get clear explanations, and learn as you go.
             </ThemedText>
           </View>
           <View style={styles.webActions}>
@@ -221,11 +224,15 @@ export default function SignInScreen() {
           { paddingTop: insets.top + Spacing.six, paddingBottom: insets.bottom + Spacing.five },
         ]}>
         <View style={styles.hero}>
+          <BrandLogo size={96} rounded={24} />
           <ThemedText type="subtitle" style={styles.title}>
-            Sheyon Ai
+            SheyonAI
           </ThemedText>
           <ThemedText themeColor="textSecondary" style={styles.tagline}>
-            Your AI assistant
+            Homework help, explained step-by-step.
+          </ThemedText>
+          <ThemedText themeColor="textSecondary" type="small" style={styles.supporting}>
+            Ask questions, get clear explanations, and learn as you go.
           </ThemedText>
         </View>
 
@@ -266,7 +273,7 @@ const styles = StyleSheet.create({
   },
   webHero: {
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: Spacing.one,
   },
   webTitle: {
     fontSize: 28,
@@ -277,7 +284,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: Spacing.one,
   },
   title: {
     fontSize: 40,
@@ -287,6 +294,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     textAlign: 'center',
+  },
+  supporting: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    paddingHorizontal: Spacing.three,
   },
   actions: {
     width: '100%',

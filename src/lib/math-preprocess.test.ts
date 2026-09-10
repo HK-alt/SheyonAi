@@ -13,6 +13,7 @@ import {
   repairBrokenMathDelimiters,
   repairMixedMathDelimiters,
   sanitizeLatex,
+  completePartialLatex,
   splitTextWithInlineMath,
   stripOrphanClosingDollars,
   wrapLatexEnvironments,
@@ -170,7 +171,25 @@ expectEqual(
   'does not alter display math',
 );
 
-// --- sanitizeLatex ---
+// --- completePartialLatex (streaming) ---
+
+expectEqual(
+  completePartialLatex(String.raw`\frac{1}{2`),
+  String.raw`\frac{1}{2}`,
+  'completePartialLatex closes an open frac group',
+);
+
+expectEqual(
+  completePartialLatex(String.raw`\left(x+1`),
+  String.raw`\left(x+1\right.`,
+  'completePartialLatex closes \\left while streaming',
+);
+
+expectEqual(
+  completePartialLatex(String.raw`\begin{aligned}a&=1`),
+  String.raw`\begin{aligned}a&=1\end{aligned}`,
+  'completePartialLatex closes an open environment',
+);
 
 expectEqual(
   sanitizeLatex('eq1$$$$eq2'),

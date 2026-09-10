@@ -64,6 +64,16 @@ textarea:focus-visible {
   background: transparent;
 }
 
+/* Even paragraph edges for generated assistant prose, including while streaming.
+   The last line stays start-aligned so incomplete text is not stretched. */
+[data-md='paragraph'] {
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  text-align-last: start;
+}
+
 /* Match chat prose sizing; display equations centered like DeepSeek. */
 .math-inline,
 .math-display {

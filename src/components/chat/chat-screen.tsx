@@ -7,15 +7,19 @@ import { TutorLevelHeaderButton, TutorLevelSheet } from '@/components/chat/tutor
 import { ConversationDrawer } from '@/components/chat/conversation-drawer';
 import { ConversationSidebar } from '@/components/chat/conversation-sidebar';
 import { EmptyState } from '@/components/chat/empty-state';
+import { KidReadAloudBar } from '@/components/chat/kid-read-aloud-bar';
+import { KidSurpriseButton } from '@/components/chat/kid-surprise-button';
 import { MessageList } from '@/components/chat/message-list';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useAppSettings } from '@/context/app-settings-context';
 import { useChat } from '@/context/chat-context';
 import { useTheme } from '@/hooks/use-theme';
+import { useKidReadAloud } from '@/hooks/use-kid-read-aloud';
 import { getSubjectConfig, getSubjectTutorTitle } from '@/subject';
 import { useKeyboardInset, useWebKeyboardViewportPin } from '@/hooks/use-keyboard-inset';
 import { setWebBrowserUrlBarCollapsed } from '@/lib/web-browser-chrome';
+import { isKindergartenSimpleChat } from '@/lib/learning-level';
 import { resolveMindMapContent } from '@/subject/mind-map-inference';
 import { MindMapExpandedPanel } from '@/subject/mind-map-modal';
 import type { MindElixirData } from '@/subject/mind-map-types';
@@ -36,6 +40,11 @@ import { resolveMoleculeContent, type ParsedMolecule } from '@/subject/chemistry
 import { MoleculePanel } from '@/subject/chemistry-lab/molecule-panel';
 import { WebsitePreviewPanel } from '@/subject/website-preview-panel';
 import { DEFAULT_TUTOR_LEVEL, DEFAULT_TUTOR_MODE, TUTOR_EMPTY_STATE_HINTS } from '@/subject/subjects/personal-tutor-modes';
+import {
+  DEFAULT_KINDERGARTEN_MODE,
+  DEFAULT_KINDERGARTEN_STAGE,
+  pickRandomKindergartenStarter,
+} from '@/subject/subjects/kindergarten-modes';
 import { MATH_EMPTY_STATE_HINTS } from '@/subject/subjects/math-composer';
 import { BIOLOGY_EMPTY_STATE_HINTS, DEFAULT_BIOLOGY_MODE } from '@/subject/biology-lab/biology-mode-prompts';
 import { PHYSICS_EMPTY_STATE_HINTS, DEFAULT_PHYSICS_MODE } from '@/subject/physics-lab/physics-mode-prompts';
@@ -68,6 +77,8 @@ import type {
   EnglishMode,
   GeographyMode,
   HistoryMode,
+  KindergartenMode,
+  KindergartenStage,
   MathMode,
   PhysicsMode,
   PendingAttachment,
@@ -93,6 +104,11 @@ export type ChatScreenProps = {
   nestedHeader?: boolean;
   /** Parent already renders the web conversation sidebar. */
   hidePersistentSidebar?: boolean;
+  /**
+   * Home owns ☰ / brand / new-chat + drawer on mobile/narrow.
+   * Hide the nested ChatHeader and skip the in-screen drawer.
+   */
+  hideHomeChrome?: boolean;
   /** Home Tools sheet → switch to the Research tab. */
   onOpenResearch?: () => void;
   /** Fired when chat chrome hides/shows from message scrolling (fullscreen mode). */
@@ -135,6 +151,7 @@ export function ChatScreen({
   onSeedAttachmentConsumed,
   nestedHeader = false,
   hidePersistentSidebar = false,
+  hideHomeChrome = false,
   onOpenResearch,
   onChromeVisibilityChange,
 }: ChatScreenProps) {
@@ -159,7 +176,8 @@ export function ChatScreen({
     loadOlderMessages,
     loadingOlderMessages,
   } = useChat();
-  const { learningLevel } = useAppSettings();
+  const { learningLevel, kidReadAloud, setKidReadAloud } = useAppSettings();
+  const simpleChat = isKindergartenSimpleChat(learningLevel);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [headerVisible, setHeaderVisible] = useState(true);
@@ -172,6 +190,10 @@ export function ChatScreen({
   const [expandedMolecule, setExpandedMolecule] = useState<ExpandedMoleculeState | null>(null);
   const [activeCodingMode, setActiveCodingMode] = useState<CodingMode | null>(null);
   const [activeTutorMode, setActiveTutorMode] = useState<TutorMode>(DEFAULT_TUTOR_MODE);
+  const [activeKindergartenMode, setActiveKindergartenMode] =
+    useState<KindergartenMode>(DEFAULT_KINDERGARTEN_MODE);
+  const [activeKindergartenStage, setActiveKindergartenStage] =
+    useState<KindergartenStage>(DEFAULT_KINDERGARTEN_STAGE);
   const [activeTutorLevel, setActiveTutorLevel] = useState<TutorLevel>(DEFAULT_TUTOR_LEVEL);
   const [activeMathMode, setActiveMathMode] = useState<MathMode | null>(null);
   const [activeBiologyMode, setActiveBiologyMode] = useState<BiologyMode>(DEFAULT_BIOLOGY_MODE);
@@ -189,6 +211,10 @@ export function ChatScreen({
   const [equationOpen, setEquationOpen] = useState(false);
   const [levelSheetOpen, setLevelSheetOpen] = useState(false);
   const [externalTutorMode, setExternalTutorMode] = useState<TutorMode | null>(null);
+  const [externalKindergartenMode, setExternalKindergartenMode] =
+    useState<KindergartenMode | null>(null);
+  const [externalKindergartenStage, setExternalKindergartenStage] =
+    useState<KindergartenStage | null>(null);
   const dismissedMapIdRef = useRef<string | null>(null);
   const dismissedPreviewIdRef = useRef<string | null>(null);
   const dismissedAnatomyIdRef = useRef<string | null>(null);
@@ -199,6 +225,20 @@ export function ChatScreen({
   const prevSubjectRef = useRef<Subject | undefined>(undefined);
 
   const messages = activeConversation?.messages ?? [];
+  const lastMessage = messages[messages.length - 1];
+  const lastAssistant =
+    lastMessage?.role === 'assistant'
+      ? lastMessage
+      : [...messages].reverse().find((m) => m.role === 'assistant') ?? null;
+  const kidSpeechMessage = simpleChat && lastAssistant ? lastAssistant : null;
+  const { speaking: kidSpeaking, stop: stopKidSpeech, replay: replayKidSpeech } = useKidReadAloud({
+    enabled: simpleChat && kidReadAloud,
+    messageId: kidSpeechMessage?.id ?? null,
+    content: kidSpeechMessage?.content ?? null,
+    isStreaming: Boolean(
+      kidSpeechMessage && streamingMessageId && streamingMessageId === kidSpeechMessage.id,
+    ),
+  });
   const showEmptyState = messages.length === 0 && !isTyping;
 
   const handleLoadOlder = useCallback(() => {
@@ -237,7 +277,6 @@ export function ChatScreen({
     };
   }, []);
 
-  const lastMessage = messages[messages.length - 1];
   const lastParsedMindMap = useMemo(() => {
     if (!lastMessage || lastMessage.role !== 'assistant' || !lastMessage.mindMap) return null;
     return resolveMindMapContent(lastMessage.content, { preferInfer: true });
@@ -668,6 +707,11 @@ export function ChatScreen({
     setExpandedPreview(null);
   }, [expandedPreview]);
 
+  const handleDismissMap = useCallback(() => {
+    if (expandedMap) dismissedMapIdRef.current = expandedMap.messageId;
+    setExpandedMap(null);
+  }, [expandedMap]);
+
   const handleNodeSelect = useCallback((topic: string) => {
     setNodeDraft(`Explain "${topic}" in more detail`);
     setExpandedMap((current) => {
@@ -688,22 +732,37 @@ export function ChatScreen({
       onDismiss={handleDismissPreview}
     />
   ) : expandedMap ? (
-    <MindMapExpandedPanel data={expandedMap.data} onNodeSelect={handleNodeSelect} />
+    <MindMapExpandedPanel
+      data={expandedMap.data}
+      onNodeSelect={handleNodeSelect}
+      onDismiss={handleDismissMap}
+    />
   ) : showEmptyState ? (
     <EmptyState
-      subject={subject}
-      codingMode={subject === 'coding' ? activeCodingMode : null}
-      tutorMode={subject === 'personal' ? activeTutorMode : null}
-      mathMode={subject === 'math' ? activeMathMode : null}
-      biologyMode={subject === 'biology' ? activeBiologyMode : null}
-      physicsMode={subject === 'physics' ? activePhysicsMode : null}
-      chemistryMode={subject === 'chemistry' ? activeChemistryMode : null}
-      geographyMode={subject === 'geography' ? activeGeographyMode : null}
-      historyMode={subject === 'history' ? activeHistoryMode : null}
-      englishMode={subject === 'english' ? activeEnglishMode : null}
-      dzongkhaMode={subject === 'dzongkha' ? activeDzongkhaMode : null}
-      equationOpen={subject === 'math' && equationOpen}
+      subject={simpleChat ? undefined : subject}
+      simpleChat={simpleChat}
+      kindergartenMode={simpleChat ? activeKindergartenMode : null}
+      kindergartenStage={simpleChat ? activeKindergartenStage : null}
+      codingMode={simpleChat || subject !== 'coding' ? null : activeCodingMode}
+      tutorMode={simpleChat || subject !== 'personal' ? null : activeTutorMode}
+      mathMode={simpleChat || subject !== 'math' ? null : activeMathMode}
+      biologyMode={simpleChat || subject !== 'biology' ? null : activeBiologyMode}
+      physicsMode={simpleChat || subject !== 'physics' ? null : activePhysicsMode}
+      chemistryMode={simpleChat || subject !== 'chemistry' ? null : activeChemistryMode}
+      geographyMode={simpleChat || subject !== 'geography' ? null : activeGeographyMode}
+      historyMode={simpleChat || subject !== 'history' ? null : activeHistoryMode}
+      englishMode={simpleChat || subject !== 'english' ? null : activeEnglishMode}
+      dzongkhaMode={simpleChat || subject !== 'dzongkha' ? null : activeDzongkhaMode}
+      equationOpen={!simpleChat && subject === 'math' && equationOpen}
       onSelectPrompt={(text) => {
+        if (simpleChat) {
+          void handleSend({
+            text,
+            kindergartenMode: activeKindergartenMode,
+            kindergartenStage: activeKindergartenStage,
+          });
+          return;
+        }
         const inferredPhysicsMode =
           subject === 'physics' ? inferPhysicsModeFromPrompt(text) : null;
         if (inferredPhysicsMode) {
@@ -744,10 +803,22 @@ export function ChatScreen({
       onAnatomyExpand={handleExpandAnatomy}
       onFieldExpand={handleExpandField}
       onMoleculeExpand={handleExpandMolecule}
-      showTutorFollowUps={subject === 'personal'}
-      onTutorFollowUp={subject === 'personal' ? handleTutorFollowUp : undefined}
-      onQuizReview={subject === 'personal' ? handleQuizReview : undefined}
-      onCoachReply={subject === 'personal' ? handleCoachReply : undefined}
+      showTutorFollowUps={!simpleChat && subject === 'personal'}
+      onTutorFollowUp={!simpleChat && subject === 'personal' ? handleTutorFollowUp : undefined}
+      onQuizReview={!simpleChat && subject === 'personal' ? handleQuizReview : undefined}
+      onCoachReply={!simpleChat && subject === 'personal' ? handleCoachReply : undefined}
+      kidMode={simpleChat}
+      onKidChoice={
+        simpleChat
+          ? (text) => {
+              void handleSend({
+                text,
+                kindergartenMode: activeKindergartenMode,
+                kindergartenStage: activeKindergartenStage,
+              });
+            }
+          : undefined
+      }
       onHeaderVisibilityChange={setHeaderVisible}
       hasMoreOlder={Boolean(activeConversation?.messagesHasMore)}
       loadingOlder={loadingOlderMessages}
@@ -766,46 +837,58 @@ export function ChatScreen({
       ) : null}
 
       <View style={styles.mainColumn}>
-        <ChatHeader
-          title={title}
-          nested={nestedHeader}
-          visible={headerVisible}
-          subtitle={
-            subject === 'personal'
-              ? TUTOR_EMPTY_STATE_HINTS[activeTutorMode]
-              : subject === 'math' && activeMathMode === 'solve'
-                ? MATH_EMPTY_STATE_HINTS.solve
-              : subject === 'math' && equationOpen
-                ? MATH_EMPTY_STATE_HINTS.equation
-                : subject === 'biology'
-                  ? BIOLOGY_EMPTY_STATE_HINTS[activeBiologyMode]
-                  : subject === 'physics'
-                    ? PHYSICS_EMPTY_STATE_HINTS[activePhysicsMode]
-                    : subject === 'chemistry'
-                      ? CHEMISTRY_EMPTY_STATE_HINTS[activeChemistryMode]
-                      : subject === 'geography'
-                        ? GEOGRAPHY_EMPTY_STATE_HINTS[activeGeographyMode]
-                        : subject === 'history'
-                          ? HISTORY_EMPTY_STATE_HINTS[activeHistoryMode]
-                          : subject === 'english'
-                            ? ENGLISH_EMPTY_STATE_HINTS[activeEnglishMode]
-                            : subject === 'dzongkha'
-                              ? DZONGKHA_EMPTY_STATE_HINTS[activeDzongkhaMode]
-                              : subjectConfig?.modeHint
-          }
-          onBack={onBack}
-          onOpenDrawer={onBack || layoutHasSidebar ? undefined : () => setDrawerOpen(true)}
-          onNewChat={handleNewChat}
-          showNewChat={!layoutHasSidebar}
-          trailing={
-            subject === 'personal' ? (
-              <TutorLevelHeaderButton
-                level={activeTutorLevel}
-                onPress={() => setLevelSheetOpen(true)}
-              />
-            ) : undefined
-          }
-        />
+        {hideHomeChrome ? null : (
+          <ChatHeader
+            title={title}
+            nested={nestedHeader}
+            visible={headerVisible}
+            subtitle={
+              subject === 'personal'
+                ? TUTOR_EMPTY_STATE_HINTS[activeTutorMode]
+                : subject === 'math' && activeMathMode === 'solve'
+                  ? MATH_EMPTY_STATE_HINTS.solve
+                : subject === 'math' && equationOpen
+                  ? MATH_EMPTY_STATE_HINTS.equation
+                  : subject === 'biology'
+                    ? BIOLOGY_EMPTY_STATE_HINTS[activeBiologyMode]
+                    : subject === 'physics'
+                      ? PHYSICS_EMPTY_STATE_HINTS[activePhysicsMode]
+                      : subject === 'chemistry'
+                        ? CHEMISTRY_EMPTY_STATE_HINTS[activeChemistryMode]
+                        : subject === 'geography'
+                          ? GEOGRAPHY_EMPTY_STATE_HINTS[activeGeographyMode]
+                          : subject === 'history'
+                            ? HISTORY_EMPTY_STATE_HINTS[activeHistoryMode]
+                            : subject === 'english'
+                              ? ENGLISH_EMPTY_STATE_HINTS[activeEnglishMode]
+                              : subject === 'dzongkha'
+                                ? DZONGKHA_EMPTY_STATE_HINTS[activeDzongkhaMode]
+                                : subjectConfig?.modeHint
+            }
+            onBack={onBack}
+            onOpenDrawer={onBack || layoutHasSidebar ? undefined : () => setDrawerOpen(true)}
+            onNewChat={handleNewChat}
+            showNewChat={!layoutHasSidebar}
+            trailing={
+              !simpleChat && subject === 'personal' ? (
+                <TutorLevelHeaderButton
+                  level={activeTutorLevel}
+                  onPress={() => setLevelSheetOpen(true)}
+                />
+              ) : undefined
+            }
+          />
+        )}
+
+        {simpleChat ? (
+          <KidReadAloudBar
+            enabled={kidReadAloud}
+            speaking={kidSpeaking}
+            onToggle={setKidReadAloud}
+            onStop={stopKidSpeech}
+            onReplay={replayKidSpeech}
+          />
+        ) : null}
 
         <View
           style={[
@@ -835,21 +918,27 @@ export function ChatScreen({
                 onSend={handleSend}
                 onStop={stopGenerating}
                 isGenerating={isGenerating}
-                subject={subject}
-                subjectChipsMode={subject ? 'workspace' : 'launcher'}
-                externalPrompt={nodeDraft}
+                subject={simpleChat ? undefined : subject}
+                subjectChipsMode={simpleChat ? 'hidden' : subject ? 'workspace' : 'launcher'}
+                externalPrompt={simpleChat ? null : nodeDraft}
                 onExternalPromptConsumed={() => {
                   setNodeDraft(null);
                 }}
-                seedText={seedText}
+                seedText={simpleChat ? null : seedText}
                 onSeedTextConsumed={onSeedTextConsumed}
-                seedAttachment={seedAttachment}
-                seedHomeworkIntent={seedHomeworkIntent}
+                seedAttachment={simpleChat ? null : seedAttachment}
+                seedHomeworkIntent={simpleChat ? null : seedHomeworkIntent}
                 onSeedAttachmentConsumed={onSeedAttachmentConsumed}
                 onCodingModeChange={setActiveCodingMode}
                 onTutorModeChange={setActiveTutorMode}
-                tutorLevel={subject === 'personal' ? activeTutorLevel : undefined}
-                externalTutorMode={externalTutorMode}
+                onKindergartenModeChange={setActiveKindergartenMode}
+                onKindergartenStageChange={setActiveKindergartenStage}
+                externalKindergartenMode={simpleChat ? externalKindergartenMode : null}
+                onExternalKindergartenModeConsumed={() => setExternalKindergartenMode(null)}
+                externalKindergartenStage={simpleChat ? externalKindergartenStage : null}
+                onExternalKindergartenStageConsumed={() => setExternalKindergartenStage(null)}
+                tutorLevel={!simpleChat && subject === 'personal' ? activeTutorLevel : undefined}
+                externalTutorMode={simpleChat ? null : externalTutorMode}
                 onExternalTutorModeConsumed={() => setExternalTutorMode(null)}
                 onMathModeChange={setActiveMathMode}
                 onEquationOpenChange={setEquationOpen}
@@ -874,10 +963,28 @@ export function ChatScreen({
                 onDzongkhaModeChange={(mode) => {
                   if (mode) setActiveDzongkhaMode(mode);
                 }}
-                onOpenResearch={onOpenResearch}
+                onOpenResearch={simpleChat ? undefined : onOpenResearch}
               />
             </View>
           </View>
+          {simpleChat ? (
+            <KidSurpriseButton
+              disabled={isGenerating}
+              onPress={() => {
+                const { mode, stage, starter } = pickRandomKindergartenStarter();
+                setExternalKindergartenMode(mode);
+                setExternalKindergartenStage(stage);
+                setActiveKindergartenMode(mode);
+                setActiveKindergartenStage(stage);
+                void handleSend({
+                  text: starter.prompt,
+                  kindergartenMode: mode,
+                  kindergartenStage: stage,
+                  learningLevel,
+                });
+              }}
+            />
+          ) : null}
           <View
             style={{
               // Web pins html/body to visualViewport height — extra spacer would
@@ -890,7 +997,7 @@ export function ChatScreen({
         </View>
       </View>
 
-      {subject === 'personal' ? (
+      {!simpleChat && subject === 'personal' ? (
         <TutorLevelSheet
           visible={levelSheetOpen}
           selected={activeTutorLevel}
@@ -899,7 +1006,7 @@ export function ChatScreen({
         />
       ) : null}
 
-      {!onBack && !layoutHasSidebar ? (
+      {!onBack && !layoutHasSidebar && !hideHomeChrome ? (
         <ConversationDrawer visible={drawerOpen} onClose={() => setDrawerOpen(false)} />
       ) : null}
     </ThemedView>

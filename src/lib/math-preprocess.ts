@@ -1027,6 +1027,51 @@ export function sanitizeLatex(latex: string): string {
     .trim();
 }
 
+/**
+ * Close unfinished TeX groups so KaTeX can paint while tokens are still arriving.
+ * Used only on the streaming path — finished latex is left as-is.
+ */
+export function completePartialLatex(latex: string): string {
+  let result = sanitizeLatex(latex);
+  if (!result) return '';
+
+  const openEnvs: string[] = [];
+  const envRe = /\\(begin|end)\{([A-Za-z*]+)\}/g;
+  let envMatch: RegExpExecArray | null;
+  while ((envMatch = envRe.exec(result)) !== null) {
+    if (envMatch[1] === 'begin') {
+      openEnvs.push(envMatch[2]);
+      continue;
+    }
+    const idx = openEnvs.lastIndexOf(envMatch[2]);
+    if (idx >= 0) openEnvs.splice(idx, 1);
+  }
+  if (openEnvs.length > 0) {
+    result += openEnvs
+      .reverse()
+      .map((name) => `\\end{${name}}`)
+      .join('');
+  }
+
+  const leftCount = (result.match(/\\left\b/g) ?? []).length;
+  const rightCount = (result.match(/\\right\b/g) ?? []).length;
+  if (leftCount > rightCount) {
+    result += '\\right.'.repeat(leftCount - rightCount);
+  }
+
+  let depth = 0;
+  for (let i = 0; i < result.length; i++) {
+    const ch = result[i];
+    if (ch !== '{' && ch !== '}') continue;
+    if (i > 0 && result[i - 1] === '\\') continue;
+    if (ch === '{') depth += 1;
+    else depth = Math.max(0, depth - 1);
+  }
+  if (depth > 0) result += '}'.repeat(depth);
+
+  return result;
+}
+
 const NON_SIMPLE_INLINE = /\\(?:frac|sqrt|sum|int|begin|boxed|over|displaystyle)\b/;
 
 /** True when inline latex can sit in a Text node next to a bullet (no WebView). */
@@ -1207,4 +1252,7 @@ export function injectKatexThemeColor(html: string, color: string): string {
   return `<style>${themeStyle}</style>${themeScript}${html}`;
 }
 
-export type ProseTextStyle = Pick<TextStyle, 'color' | 'fontSize' | 'lineHeight' | 'fontWeight'>;
+export type ProseTextStyle = Pick<
+  TextStyle,
+  'color' | 'fontSize' | 'lineHeight' | 'fontWeight' | 'textAlign'
+>;

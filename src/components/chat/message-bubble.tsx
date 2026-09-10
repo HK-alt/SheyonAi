@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Animated, {
   Easing,
+  FadeInDown,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -17,6 +18,7 @@ import { KeyTermsRow } from '@/components/chat/key-terms-row';
 import { CoachCard } from '@/components/chat/coach-card';
 import { FlashcardDeck } from '@/components/chat/flashcard-deck';
 import { HintCard } from '@/components/chat/hint-card';
+import { KidChoiceRow } from '@/components/chat/kid-choice-row';
 import { LessonCard } from '@/components/chat/lesson-card';
 import { PlanCard } from '@/components/chat/plan-card';
 import { QuizCard } from '@/components/chat/quiz-card';
@@ -28,6 +30,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useThemePreference } from '@/context/theme-preference-context';
+import { parseKidChoices, stripKidChoices } from '@/lib/kid-choices';
 import { extractStandaloneEquation, wrapComposerMath } from '@/lib/latex-insert';
 import { extractKeyTerms } from '@/lib/markdown-enrich';
 import { hasExplicitMathDelimiters } from '@/lib/math-preprocess';
@@ -116,6 +119,9 @@ type MessageBubbleProps = {
   onTutorFollowUp?: (mode: TutorMode, text: string) => void;
   onQuizReview?: (summary: string) => void;
   onCoachReply?: (text: string) => void;
+  /** Kindergarten simple chat: bigger type, quiz kid variant, tap choices. */
+  kidMode?: boolean;
+  onKidChoice?: (text: string) => void;
 };
 
 function formatMessageTime(createdAt: number) {
@@ -212,6 +218,8 @@ export function MessageBubble({
   onTutorFollowUp,
   onQuizReview,
   onCoachReply,
+  kidMode = false,
+  onKidChoice,
 }: MessageBubbleProps) {
   const theme = useTheme();
   const { resolvedScheme } = useThemePreference();
@@ -354,7 +362,15 @@ export function MessageBubble({
     (isParsedCard
       ? isLastAssistant && !!onRegenerate
       : message.content.length > 0);
-  const keyTerms = !isUser && !isStreaming ? extractKeyTerms(message.content) : [];
+  const keyTerms = !kidMode && !isUser && !isStreaming ? extractKeyTerms(message.content) : [];
+  const kidChoices =
+    kidMode && !isUser && !isStreaming && !parsedQuiz
+      ? parseKidChoices(message.content)
+      : [];
+  const kidBodyContent =
+    kidMode && !isUser && kidChoices.length > 0
+      ? stripKidChoices(message.content, kidChoices)
+      : message.content;
   const userHasMath = isUser && hasMathDelimiters(message.content);
   const standaloneEquation = isUser ? extractStandaloneEquation(message.content) : null;
   const userMathContent =
@@ -531,24 +547,26 @@ export function MessageBubble({
   }
 
   return (
-    <View
-      style={[
-        styles.assistantRow,
-        Platform.OS === 'web' && styles.assistantRowWeb,
-      ]}
-      onPointerEnter={() => setActionsVisible(true)}
-      onPointerLeave={() => setActionsVisible(false)}>
-      <View style={styles.assistantContent}>
-        <View style={styles.assistantHeader}>
-          <AssistantAvatar size={24} />
-          <ThemedText type="smallBold" style={styles.assistantLabel}>
-            Sheyon Ai
-          </ThemedText>
-          <View style={[styles.metaDivider, { backgroundColor: theme.composerBorder }]} />
-          <ThemedText style={[styles.timestamp, { color: theme.textSecondary }]}>
-            {messageTime}
-          </ThemedText>
-        </View>
+    <Animated.View
+      entering={kidMode && isLastAssistant ? FadeInDown.springify().damping(14) : undefined}>
+      <View
+        style={[
+          styles.assistantRow,
+          Platform.OS === 'web' && styles.assistantRowWeb,
+        ]}
+        onPointerEnter={() => setActionsVisible(true)}
+        onPointerLeave={() => setActionsVisible(false)}>
+        <View style={styles.assistantContent}>
+          <View style={styles.assistantHeader}>
+            <AssistantAvatar size={kidMode ? 32 : 24} />
+            <ThemedText type="smallBold" style={styles.assistantLabel}>
+              Sheyon Ai
+            </ThemedText>
+            <View style={[styles.metaDivider, { backgroundColor: theme.composerBorder }]} />
+            <ThemedText style={[styles.timestamp, { color: theme.textSecondary }]}>
+              {messageTime}
+            </ThemedText>
+          </View>
 
         {parsedMindMap ? (
           <>
@@ -660,9 +678,13 @@ export function MessageBubble({
         ) : parsedQuiz ? (
           <>
             {parsedQuiz.introText.length > 0 && (
-              <MarkdownText content={parsedQuiz.introText} />
+              <MarkdownText content={parsedQuiz.introText} kidMode={kidMode} />
             )}
-            <QuizCard quiz={parsedQuiz} onReview={onQuizReview} />
+            <QuizCard
+              quiz={parsedQuiz}
+              onReview={onQuizReview}
+              variant={kidMode ? 'kid' : 'default'}
+            />
           </>
         ) : message.tutorHint ? (
           <HintCard
@@ -719,10 +741,21 @@ export function MessageBubble({
         ) : quizPending ? (
           <PendingContent content={message.content} label="Building quiz…" isStreaming={isStreaming} />
         ) : (
-          <MarkdownText content={message.content} isStreaming={isStreaming} />
+          <MarkdownText content={kidBodyContent} isStreaming={isStreaming} kidMode={kidMode} />
         )}
+        {kidMode &&
+        isLastAssistant &&
+        !isStreaming &&
+        kidChoices.length > 0 &&
+        onKidChoice ? (
+          <KidChoiceRow
+            choices={kidChoices}
+            onSelect={onKidChoice}
+            disabled={!onKidChoice}
+          />
+        ) : null}
         {isStreaming && <StreamingCursor />}
-        {showMessageActions && (
+        {showMessageActions && !kidMode && (
           <MessageActions
             content={message.content}
             visible={actionsVisible}
@@ -731,7 +764,7 @@ export function MessageBubble({
             keyTerms={keyTerms}
           />
         )}
-        {showMessageActions && keyTerms.length > 0 ? <KeyTermsRow terms={keyTerms} /> : null}
+        {showMessageActions && !kidMode && keyTerms.length > 0 ? <KeyTermsRow terms={keyTerms} /> : null}
         {!isStreaming && showTutorFollowUps && isLastAssistant && onTutorFollowUp && Platform.OS !== 'web' ? (
           <TutorFollowUps
             hideCards={!!parsedFlashcards || !!message.flashcards}
@@ -744,8 +777,9 @@ export function MessageBubble({
         {!isStreaming && message.sources && message.sources.length > 0 && (
           <CitationCard sources={message.sources} />
         )}
+        </View>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

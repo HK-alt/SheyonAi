@@ -6,6 +6,7 @@ import { Fonts, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { tryRenderKatex, wrapKatexHtmlForWebView } from '@/lib/katex-render';
 import {
+  completePartialLatex,
   formatSimpleInlineLatex,
   isSimpleInlineLatex,
   sanitizeLatex,
@@ -19,7 +20,7 @@ type MathFormulaProps = {
   isStreaming?: boolean;
 };
 
-const DEBOUNCE_MS = 80;
+const DEBOUNCE_MS = 120;
 
 export const MathFormula = memo(function MathFormula({
   latex,
@@ -29,24 +30,26 @@ export const MathFormula = memo(function MathFormula({
 }: MathFormulaProps) {
   const theme = useTheme();
   const textColor = color ?? theme.proseBody;
-  const [debouncedLatex, setDebouncedLatex] = useState(latex);
+  const preparedLatex = isStreaming ? completePartialLatex(latex) : latex;
+  const [debouncedLatex, setDebouncedLatex] = useState(preparedLatex);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastGoodSourceRef = useRef('');
 
-  const activeLatex = isStreaming ? debouncedLatex : latex;
+  const activeLatex = isStreaming ? debouncedLatex : preparedLatex;
 
   useEffect(() => {
     if (!isStreaming) {
-      setDebouncedLatex((prev) => (prev === latex ? prev : latex));
+      setDebouncedLatex((prev) => (prev === preparedLatex ? prev : preparedLatex));
       return;
     }
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      setDebouncedLatex(latex);
+      setDebouncedLatex(preparedLatex);
     }, DEBOUNCE_MS);
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [latex, isStreaming]);
+  }, [preparedLatex, isStreaming]);
 
   const prettyInline = formatSimpleInlineLatex(activeLatex);
   const simpleInline =
@@ -63,8 +66,16 @@ export const MathFormula = memo(function MathFormula({
 
   const source = useMemo(() => {
     if (simpleInline || !renderResult.ok) return '';
-    return wrapKatexHtmlForWebView(renderResult.latex, textColor, effectiveDisplayMode);
+    return wrapKatexHtmlForWebView(
+      renderResult.latex,
+      textColor,
+      effectiveDisplayMode,
+      renderResult.html,
+    );
   }, [renderResult, textColor, effectiveDisplayMode, simpleInline]);
+
+  if (source) lastGoodSourceRef.current = source;
+  const displaySource = source || (isStreaming ? lastGoodSourceRef.current : '');
 
   if (simpleInline) {
     if (!prettyInline) return null;
@@ -80,8 +91,7 @@ export const MathFormula = memo(function MathFormula({
     );
   }
 
-  if (!source) {
-    if (isStreaming) return null;
+  if (!displaySource) {
     const fallbackText = sanitizeLatex(latex);
     if (!fallbackText) return null;
     return (
@@ -97,9 +107,9 @@ export const MathFormula = memo(function MathFormula({
   }
 
   return (
-    <View style={effectiveDisplayMode ? styles.block : styles.inline}>
+    <View collapsable={false} style={effectiveDisplayMode ? styles.block : styles.inline}>
       <KatexWebView
-        source={source}
+        source={displaySource}
         minHeight={effectiveDisplayMode ? 56 : 24}
         displayMode={effectiveDisplayMode}
       />

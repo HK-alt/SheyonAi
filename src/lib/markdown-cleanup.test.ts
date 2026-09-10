@@ -66,4 +66,16 @@ expectEqual(
   'leaves existing callout blockquotes unchanged',
 );
 
+const calvinTable = `- **Process:** This is a carbon-fixation cycle with three main phases:
+
+| Phase | Role |
+| --- | --- |
+| Carbon fixation | CO2 + RuBP |
+`;
+assert.equal(
+  preprocessMarkdown(calvinTable).includes('| Phase | Role |'),
+  true,
+  'prose cleanup keeps markdown tables that follow a bullet list',
+);
+
 console.log('markdown-cleanup tests passed');

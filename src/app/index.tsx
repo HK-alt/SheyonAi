@@ -11,12 +11,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { CameraCapture } from '@/components/camera/camera-screen';
+import { ConversationDrawer } from '@/components/chat/conversation-drawer';
 import { ConversationSidebar } from '@/components/chat/conversation-sidebar';
 import { HomeTabBar, type HomeTab } from '@/components/research/home-tab-bar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { useAppSettings } from '@/context/app-settings-context';
+import { useChat } from '@/context/chat-context';
 import { useTheme } from '@/hooks/use-theme';
 import type { HomeworkIntent } from '@/lib/homework-intent';
+import { isKindergartenSimpleChat } from '@/lib/learning-level';
 
 const ChatScreen = lazy(() =>
   import('@/components/chat/chat-screen').then((mod) => ({ default: mod.ChatScreen })),
@@ -46,6 +50,9 @@ export default function HomeScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const { createConversation } = useChat();
+  const { learningLevel } = useAppSettings();
+  const simpleChat = isKindergartenSimpleChat(learningLevel);
   const persistentSidebar = Platform.OS === 'web' && width >= 900;
   const [activeTab, setActiveTab] = useState<HomeTab>('chat');
   const [researchDraft, setResearchDraft] = useState<string | null>(null);
@@ -53,6 +60,13 @@ export default function HomeScreen() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [chatChromeVisible, setChatChromeVisible] = useState(true);
   const [developmentNoticeVisible, setDevelopmentNoticeVisible] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (simpleChat && activeTab !== 'chat') {
+      setActiveTab('chat');
+    }
+  }, [simpleChat, activeTab]);
 
   const handleAskAi = useCallback((prompt: string) => {
     setResearchDraft(prompt);
@@ -64,9 +78,29 @@ export default function HomeScreen() {
     setActiveTab('chat');
   }, []);
 
-  const handleTabChange = useCallback((tab: HomeTab) => {
+  const handleTabChange = useCallback(
+    (tab: HomeTab) => {
+      if (simpleChat && tab !== 'chat') return;
+      setChatChromeVisible(true);
+      setActiveTab(tab);
+    },
+    [simpleChat],
+  );
+
+  const handleOpenDrawer = useCallback(() => {
+    setDrawerOpen(true);
+  }, []);
+
+  const handleNewChat = useCallback(() => {
+    createConversation();
+    setActiveTab('chat');
     setChatChromeVisible(true);
-    setActiveTab(tab);
+    setDrawerOpen(false);
+  }, [createConversation]);
+
+  const handleActivateConversation = useCallback(() => {
+    setActiveTab('chat');
+    setDrawerOpen(false);
   }, []);
 
   useEffect(() => {
@@ -109,6 +143,10 @@ export default function HomeScreen() {
           active={activeTab}
           onChange={handleTabChange}
           visible={activeTab !== 'chat' || chatChromeVisible}
+          showBrandRow={!persistentSidebar}
+          onOpenDrawer={persistentSidebar ? undefined : handleOpenDrawer}
+          onNewChat={persistentSidebar ? undefined : handleNewChat}
+          simpleChat={simpleChat}
         />
         {developmentNoticeVisible && !fullscreenChat ? (
           <View
@@ -150,16 +188,17 @@ export default function HomeScreen() {
           <View style={{ height: insets.top, backgroundColor: theme.background }} />
         ) : null}
         <Suspense fallback={<TabFallback />}>
-          {activeTab === 'chat' ? (
+          {simpleChat || activeTab === 'chat' ? (
             <ChatScreen
               nestedHeader
               hidePersistentSidebar={persistentSidebar}
-              seedText={researchDraft}
+              hideHomeChrome={!persistentSidebar}
+              seedText={simpleChat ? null : researchDraft}
               onSeedTextConsumed={() => setResearchDraft(null)}
-              seedAttachment={cameraDraft?.capture ?? null}
-              seedHomeworkIntent={cameraDraft?.intent ?? null}
+              seedAttachment={simpleChat ? null : (cameraDraft?.capture ?? null)}
+              seedHomeworkIntent={simpleChat ? null : (cameraDraft?.intent ?? null)}
               onSeedAttachmentConsumed={() => setCameraDraft(null)}
-              onOpenResearch={() => setActiveTab('research')}
+              onOpenResearch={simpleChat ? undefined : () => setActiveTab('research')}
               onChromeVisibilityChange={setChatChromeVisible}
             />
           ) : activeTab === 'camera' ? (
@@ -169,6 +208,13 @@ export default function HomeScreen() {
           )}
         </Suspense>
       </View>
+      {!persistentSidebar ? (
+        <ConversationDrawer
+          visible={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          onActivateConversation={handleActivateConversation}
+        />
+      ) : null}
     </ThemedView>
   );
 }

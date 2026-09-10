@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { ThemedText } from '@/components/themed-text';
@@ -27,6 +28,68 @@ export type MindMapViewerProps = {
 };
 
 const INLINE_HEIGHT = Platform.OS === 'web' ? 420 : 380;
+
+type ToolbarCmd = 'zoomOut' | 'reset' | 'zoomIn' | 'expand';
+
+const TOOLBAR_ICONS: Record<
+  ToolbarCmd,
+  { ios: string; android: string; web: string; label: string }
+> = {
+  zoomOut: {
+    ios: 'minus.magnifyingglass',
+    android: 'zoom_out',
+    web: 'zoom_out',
+    label: 'Zoom out',
+  },
+  reset: {
+    ios: 'arrow.counterclockwise',
+    android: 'center_focus_strong',
+    web: 'center_focus_strong',
+    label: 'Reset view',
+  },
+  zoomIn: {
+    ios: 'plus.magnifyingglass',
+    android: 'zoom_in',
+    web: 'zoom_in',
+    label: 'Zoom in',
+  },
+  expand: {
+    ios: 'arrow.up.left.and.arrow.down.right',
+    android: 'open_in_full',
+    web: 'open_in_full',
+    label: 'Expand',
+  },
+};
+
+function ToolbarButton({
+  cmd,
+  onPress,
+  color,
+  borderColor,
+  backgroundColor,
+}: {
+  cmd: ToolbarCmd;
+  onPress: () => void;
+  color: string;
+  borderColor: string;
+  backgroundColor: string;
+}) {
+  const icon = TOOLBAR_ICONS[cmd];
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel={icon.label}
+      style={({ pressed }) => [
+        styles.toolbarBtn,
+        { borderColor, backgroundColor },
+        pressed && styles.pressed,
+      ]}>
+      <SymbolView name={icon as never} size={15} tintColor={color} weight="medium" />
+    </Pressable>
+  );
+}
 
 export function MindMapViewer({
   data,
@@ -61,7 +124,11 @@ export function MindMapViewer({
 
   const pushData = useCallback(() => {
     if (!readyRef.current) return;
-    const msg = JSON.stringify({ type: 'init', data: JSON.parse(serializedData), theme: resolvedScheme });
+    const msg = JSON.stringify({
+      type: 'init',
+      data: JSON.parse(serializedData),
+      theme: resolvedScheme,
+    });
     webViewRef.current?.postMessage(msg);
     webViewRef.current?.injectJavaScript(
       `window.__initMindMap && window.__initMindMap(${JSON.stringify(serializedData)}, ${JSON.stringify(resolvedScheme)}); true;`,
@@ -72,7 +139,6 @@ export function MindMapViewer({
     pushData();
   }, [pushData]);
 
-  // Push theme changes independently when scheme changes but data has not.
   useEffect(() => {
     if (!readyRef.current) return;
     webViewRef.current?.postMessage(JSON.stringify({ type: 'setTheme', theme: resolvedScheme }));
@@ -120,24 +186,38 @@ export function MindMapViewer({
   return (
     <View style={containerStyle}>
       {showToolbarFinal && libReady && !error && (
-        <View style={[styles.toolbar, { backgroundColor: theme.backgroundElement, borderBottomColor: theme.composerBorder }]}>
-          {(['zoomOut', 'reset', 'zoomIn'] as const).map((cmd) => (
-            <ThemedText
-              key={cmd}
-              type="small"
-              onPress={() => injectCommand(cmd)}
-              style={[styles.toolbarBtn, { color: theme.actionIcon }]}>
-              {cmd === 'zoomIn' ? '+' : cmd === 'zoomOut' ? '−' : '⌖'}
-            </ThemedText>
-          ))}
-          {!isFullscreen && onExpand && (
-            <ThemedText
-              type="small"
-              onPress={onExpand}
-              style={[styles.toolbarBtn, { color: theme.actionIcon }]}>
-              ⤢
-            </ThemedText>
-          )}
+        <View
+          style={[
+            styles.toolbar,
+            {
+              backgroundColor: theme.chatSurface,
+              borderBottomColor: theme.composerBorder,
+            },
+          ]}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.toolbarHint}>
+            Drag to pan · pinch or buttons to zoom
+          </ThemedText>
+          <View style={styles.toolbarGroup}>
+            {(['zoomOut', 'reset', 'zoomIn'] as const).map((cmd) => (
+              <ToolbarButton
+                key={cmd}
+                cmd={cmd}
+                onPress={() => injectCommand(cmd)}
+                color={theme.text}
+                borderColor={theme.composerBorder}
+                backgroundColor={theme.background}
+              />
+            ))}
+            {!isFullscreen && onExpand ? (
+              <ToolbarButton
+                cmd="expand"
+                onPress={onExpand}
+                color={theme.accent}
+                borderColor={theme.composerBorder}
+                backgroundColor={theme.accentMuted}
+              />
+            ) : null}
+          </View>
         </View>
       )}
       {!libReady && !error && (
@@ -176,7 +256,7 @@ export function MindMapViewer({
 const styles = StyleSheet.create({
   containerInline: {
     width: '100%',
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
     marginTop: Spacing.two,
@@ -188,17 +268,32 @@ const styles = StyleSheet.create({
   },
   toolbar: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: Spacing.three,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one,
+    paddingVertical: Spacing.one + 2,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  toolbarHint: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 11,
+  },
+  toolbarGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
   toolbarBtn: {
-    fontSize: 18,
-    lineHeight: 26,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({ web: { cursor: 'pointer' } }),
   },
   webview: {
     flex: 1,
@@ -210,5 +305,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 1,
     paddingHorizontal: Spacing.three,
+  },
+  pressed: {
+    opacity: 0.7,
   },
 });

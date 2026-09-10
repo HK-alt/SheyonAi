@@ -32,6 +32,10 @@ type StreamReplyOptions = {
   tutorLevel?: string;
   /** Global education level from Settings. */
   learningLevel?: string;
+  /** Kindergarten activity mode. */
+  kindergartenMode?: string;
+  /** Kindergarten learning stage topic. */
+  kindergartenStage?: string;
   /** Math workspace sub-mode (Solve). */
   mathMode?: string;
   /** Biology generate mode (3D anatomy or simulation). */
@@ -79,6 +83,8 @@ async function openStream(
   tutorMode: string | undefined,
   tutorLevel: string | undefined,
   learningLevel: string | undefined,
+  kindergartenMode: string | undefined,
+  kindergartenStage: string | undefined,
   mathMode: string | undefined,
   biologyMode: string | undefined,
   physicsMode: string | undefined,
@@ -107,6 +113,8 @@ async function openStream(
           tutorMode,
           tutorLevel,
           learningLevel,
+          kindergartenMode,
+          kindergartenStage,
           mathMode,
           biologyMode,
           physicsMode,
@@ -157,6 +165,8 @@ export function useDeepSeekChat() {
       tutorMode,
       tutorLevel,
       learningLevel,
+      kindergartenMode,
+      kindergartenStage,
       mathMode,
       biologyMode,
       physicsMode,
@@ -192,6 +202,8 @@ export function useDeepSeekChat() {
           tutorMode,
           tutorLevel,
           learningLevel,
+          kindergartenMode,
+          kindergartenStage,
           mathMode,
           biologyMode,
           physicsMode,

@@ -6,8 +6,6 @@ import { useTheme } from '@/hooks/use-theme';
 import { tryRenderKatex } from '@/lib/katex-render';
 import { sanitizeLatex } from '@/lib/math-preprocess';
 
-import 'katex/dist/katex.min.css';
-
 type MathFormulaProps = {
   latex: string;
   displayMode?: boolean;

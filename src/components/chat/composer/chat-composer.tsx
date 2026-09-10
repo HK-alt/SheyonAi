@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CodingModeChips } from '@/components/chat/composer/coding-mode-chips';
 import { ComposerChip } from '@/components/chat/composer/composer-chip';
+import { KindergartenModeChips } from '@/components/chat/composer/kindergarten-mode-chips';
+import { KindergartenStageChips } from '@/components/chat/composer/kindergarten-stage-chips';
 import { MathEquationPanel } from '@/components/chat/composer/math-equation-panel';
 import { MathModeChips } from '@/components/chat/composer/math-mode-chips';
 import { PersonalTutorModeChips } from '@/components/chat/composer/personal-tutor-mode-chips';
@@ -17,10 +19,12 @@ import { ClassicComposer } from '@/components/chat/composer/variants/classic';
 import { WorkspaceComposer } from '@/components/chat/composer/variants/workspace';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useAppSettings } from '@/context/app-settings-context';
 import { useSupabaseAuth } from '@/hooks/use-supabase-auth';
 import { useTheme } from '@/hooks/use-theme';
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 import { hasRealSupabaseSession } from '@/lib/dev-session';
+import { isKindergartenSimpleChat } from '@/lib/learning-level';
 import {
   MindMapChip,
   PersonalTutorChip,
@@ -62,6 +66,12 @@ import { CODING_MODE_PLACEHOLDERS } from '@/subject/subjects/coding-mode-prompts
 import { MATH_MODE_PLACEHOLDERS } from '@/subject/subjects/math-composer';
 import { DEFAULT_TUTOR_LEVEL, DEFAULT_TUTOR_MODE, TUTOR_MODE_PLACEHOLDERS } from '@/subject/subjects/personal-tutor-modes';
 import {
+  DEFAULT_KINDERGARTEN_MODE,
+  DEFAULT_KINDERGARTEN_STAGE,
+  KINDERGARTEN_MODE_PLACEHOLDERS,
+  KINDERGARTEN_STAGE_PLACEHOLDERS,
+} from '@/subject/subjects/kindergarten-modes';
+import {
   BIOLOGY_MODE_PLACEHOLDERS,
   DEFAULT_BIOLOGY_MODE,
 } from '@/subject/biology-lab/biology-mode-prompts';
@@ -79,6 +89,8 @@ import type {
   EnglishMode,
   GeographyMode,
   HistoryMode,
+  KindergartenMode,
+  KindergartenStage,
   MathMode,
   PendingAttachment,
   PhysicsMode,
@@ -113,6 +125,16 @@ type ChatComposerProps = {
   onCodingModeChange?: (mode: CodingMode | null) => void;
   /** Notifies parent when Personal Tutor workspace mode chip changes. */
   onTutorModeChange?: (mode: TutorMode) => void;
+  /** Notifies parent when Kindergarten activity mode chip changes. */
+  onKindergartenModeChange?: (mode: KindergartenMode) => void;
+  /** Notifies parent when Kindergarten learning stage chip changes. */
+  onKindergartenStageChange?: (stage: KindergartenStage) => void;
+  /** Surprise button / parent can force a Kindergarten activity mode chip. */
+  externalKindergartenMode?: KindergartenMode | null;
+  onExternalKindergartenModeConsumed?: () => void;
+  /** Surprise button / parent can force a Kindergarten learning stage chip. */
+  externalKindergartenStage?: KindergartenStage | null;
+  onExternalKindergartenStageConsumed?: () => void;
   /** Personal Tutor header level — sent with every message in that workspace. */
   tutorLevel?: TutorLevel;
   /** With a follow-up action, selects this tutor mode on the chips. */
@@ -158,6 +180,12 @@ export function ChatComposer({
   externalCodingMode,
   onCodingModeChange,
   onTutorModeChange,
+  onKindergartenModeChange,
+  onKindergartenStageChange,
+  externalKindergartenMode,
+  onExternalKindergartenModeConsumed,
+  externalKindergartenStage,
+  onExternalKindergartenStageConsumed,
   tutorLevel,
   externalTutorMode,
   onExternalTutorModeConsumed,
@@ -176,6 +204,8 @@ export function ChatComposer({
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
   const keyboardVisible = keyboardInset > 60;
+  const { learningLevel } = useAppSettings();
+  const simpleChat = isKindergartenSimpleChat(learningLevel);
   const { session, isDevBypassSession } = useSupabaseAuth();
   const [mindMapActive, setMindMapActive] = useState(false);
   const [ragActive, setRagActive] = useState(false);
@@ -185,6 +215,10 @@ export function ChatComposer({
   const [documentsSheetOpen, setDocumentsSheetOpen] = useState(false);
   const [codingMode, setCodingMode] = useState<CodingMode | null>(null);
   const [tutorMode, setTutorMode] = useState<TutorMode>(DEFAULT_TUTOR_MODE);
+  const [kindergartenMode, setKindergartenMode] =
+    useState<KindergartenMode>(DEFAULT_KINDERGARTEN_MODE);
+  const [kindergartenStage, setKindergartenStage] =
+    useState<KindergartenStage>(DEFAULT_KINDERGARTEN_STAGE);
   const [ocrScannerOpen, setOcrScannerOpen] = useState(false);
   const [equationOpen, setEquationOpen] = useState(false);
   const [mathMode, setMathMode] = useState<MathMode | null>(null);
@@ -333,6 +367,8 @@ export function ChatComposer({
           isPersonalWorkspace || useHomeworkTutor
             ? (tutorLevel ?? DEFAULT_TUTOR_LEVEL)
             : undefined,
+        kindergartenMode: simpleChat ? kindergartenMode : undefined,
+        kindergartenStage: simpleChat ? kindergartenStage : undefined,
         mathMode: isMathWorkspace ? (mathMode ?? undefined) : undefined,
         biologyMode: isBiologyWorkspace ? biologyMode : undefined,
         physicsMode: isPhysicsWorkspace ? effectivePhysicsMode : undefined,
@@ -350,6 +386,9 @@ export function ChatComposer({
       codingMode,
       tutorMode,
       tutorLevel,
+      kindergartenMode,
+      kindergartenStage,
+      simpleChat,
       mathMode,
       biologyMode,
       physicsMode,
@@ -419,15 +458,19 @@ export function ChatComposer({
 
   // Research "Ask AI" seeds the composer without changing workspace mode.
   useEffect(() => {
-    if (!seedText) return;
+    if (simpleChat || !seedText) return;
     state.setText(seedText);
     onSeedTextConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seedText]);
+  }, [seedText, simpleChat]);
 
   // Camera tab seeds a photo (+ optional homework intent) for DeepSeek Vision.
   useEffect(() => {
     if (!seedAttachment) return;
+    if (simpleChat) {
+      onSeedAttachmentConsumed?.();
+      return;
+    }
     state.addAttachment(seedAttachment);
     if (seedHomeworkIntent) {
       const meta = HOMEWORK_INTENT_META[seedHomeworkIntent];
@@ -442,7 +485,7 @@ export function ChatComposer({
     }
     onSeedAttachmentConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seedAttachment, seedHomeworkIntent]);
+  }, [seedAttachment, seedHomeworkIntent, simpleChat]);
 
   // When homework lands in Personal Tutor workspace, keep chips in sync.
   useEffect(() => {
@@ -489,6 +532,26 @@ export function ChatComposer({
   useEffect(() => {
     if (isPersonalWorkspace) onTutorModeChange?.(tutorMode);
   }, [tutorMode, isPersonalWorkspace, onTutorModeChange]);
+
+  useEffect(() => {
+    if (simpleChat) onKindergartenModeChange?.(kindergartenMode);
+  }, [kindergartenMode, simpleChat, onKindergartenModeChange]);
+
+  useEffect(() => {
+    if (simpleChat) onKindergartenStageChange?.(kindergartenStage);
+  }, [kindergartenStage, simpleChat, onKindergartenStageChange]);
+
+  useEffect(() => {
+    if (!externalKindergartenMode || !simpleChat) return;
+    setKindergartenMode(externalKindergartenMode);
+    onExternalKindergartenModeConsumed?.();
+  }, [externalKindergartenMode, simpleChat, onExternalKindergartenModeConsumed]);
+
+  useEffect(() => {
+    if (!externalKindergartenStage || !simpleChat) return;
+    setKindergartenStage(externalKindergartenStage);
+    onExternalKindergartenStageConsumed?.();
+  }, [externalKindergartenStage, simpleChat, onExternalKindergartenStageConsumed]);
 
   useEffect(() => {
     if (!externalTutorMode || !isPersonalWorkspace) return;
@@ -605,6 +668,9 @@ export function ChatComposer({
   }, []);
 
   const placeholder = useMemo(() => {
+    if (simpleChat) {
+      return `${KINDERGARTEN_STAGE_PLACEHOLDERS[kindergartenStage]} ${KINDERGARTEN_MODE_PLACEHOLDERS[kindergartenMode]}`;
+    }
     if (isDzongkhaWorkspace) {
       return DZONGKHA_MODE_PLACEHOLDERS[dzongkhaMode];
     }
@@ -652,6 +718,9 @@ export function ChatComposer({
     }
     return getSubjectPlaceholder(state.activeSubject);
   }, [
+    simpleChat,
+    kindergartenMode,
+    kindergartenStage,
     codingMode,
     isCodingWorkspace,
     isDzongkhaWorkspace,
@@ -686,7 +755,7 @@ export function ChatComposer({
     text: state.text,
     setText: state.setText,
     inputPlaceholder: placeholder,
-    attachments: effectiveRagActive ? [] : state.attachments,
+    attachments: effectiveRagActive || simpleChat ? [] : state.attachments,
     onRemoveAttachment: state.removeAttachment,
     onOpenAttachmentSheet: () => state.setSheetOpen(true),
     onAppendTranscript: state.onAppendTranscript,
@@ -702,9 +771,10 @@ export function ChatComposer({
     onSend: () => void state.handleSend(),
     onStop,
     onPrimaryPress: state.handlePrimaryPress,
-    equationVisual: isMathWorkspace && equationOpen,
+    equationVisual: !simpleChat && isMathWorkspace && equationOpen,
     equationDisplayMode: mathDisplayMode,
     equationInputRef: mathInputRef,
+    simpleChat,
   };
 
   const isWorkspace = subjectChipsMode === 'workspace' && !!subject;
@@ -713,7 +783,7 @@ export function ChatComposer({
   const subjectAccent = getSubjectAccentColor(subject) ?? theme.accent;
   // Tools sheet is available on home AND in subject workspaces (for Slides).
   // Tree viz section is hidden in workspaces (it conflicts with lab HTML modes).
-  const showHomeTools = true;
+  const showHomeTools = !simpleChat;
   const toolsChipActive = ragActive || !!treeVizMode || presentationActive;
 
   const composerInput = useCard ? (
@@ -765,6 +835,38 @@ export function ChatComposer({
           Uploading…
         </ThemedText>
       )}
+      {simpleChat ? (
+        <View style={styles.kidTools}>
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+            showsHorizontalScrollIndicator={false}
+            style={[styles.tools, styles.kidToolRow]}
+            contentContainerStyle={styles.toolsContent}>
+            <KindergartenStageChips
+              activeStage={kindergartenStage}
+              onSelect={setKindergartenStage}
+              disabled={modeDisabled}
+              scroll={false}
+            />
+          </ScrollView>
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+            showsHorizontalScrollIndicator={false}
+            style={[styles.tools, styles.kidToolRow]}
+            contentContainerStyle={styles.toolsContent}>
+            <KindergartenModeChips
+              activeMode={kindergartenMode}
+              onSelect={setKindergartenMode}
+              disabled={modeDisabled}
+              scroll={false}
+            />
+          </ScrollView>
+        </View>
+      ) : (
       <ScrollView
         horizontal
         nestedScrollEnabled
@@ -894,7 +996,8 @@ export function ChatComposer({
           />
         )}
       </ScrollView>
-      {isMathWorkspace && equationOpen && !keyboardVisible ? (
+      )}
+      {!simpleChat && isMathWorkspace && equationOpen && !keyboardVisible ? (
         <MathEquationPanel
           displayMode={mathDisplayMode}
           onDisplayModeChange={setMathDisplayMode}
@@ -907,6 +1010,7 @@ export function ChatComposer({
       ) : null}
       {composerInput}
       </View>
+      {!simpleChat ? (
       <AttachmentSheet
         visible={state.sheetOpen}
         onClose={() => state.setSheetOpen(false)}
@@ -916,6 +1020,7 @@ export function ChatComposer({
         onScanText={() => setOcrScannerOpen(true)}
         documentsOnly={effectiveRagActive}
       />
+      ) : null}
       {showHomeTools ? (
         <>
           <ToolsSheet
@@ -938,6 +1043,7 @@ export function ChatComposer({
           />
         </>
       ) : null}
+      {!simpleChat ? (
       <OcrScannerModal
         visible={ocrScannerOpen}
         onClose={() => setOcrScannerOpen(false)}
@@ -945,6 +1051,7 @@ export function ChatComposer({
         onAppendTranscript={state.onAppendTranscript}
         onError={state.setHint}
       />
+      ) : null}
     </View>
   );
 }
@@ -1009,6 +1116,13 @@ const styles = StyleSheet.create({
     flexGrow: 0,
     flexShrink: 0,
     marginBottom: Spacing.two,
+  },
+  kidTools: {
+    gap: Spacing.one,
+    marginBottom: Spacing.two,
+  },
+  kidToolRow: {
+    marginBottom: 0,
   },
   toolsContent: {
     flexDirection: 'row',

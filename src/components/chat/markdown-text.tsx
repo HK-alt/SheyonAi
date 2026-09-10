@@ -1,14 +1,27 @@
 import * as Clipboard from 'expo-clipboard';
 import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Children,
+  createContext,
+  isValidElement,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  Linking,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  type LayoutChangeEvent,
   type TextStyle,
+  type ViewStyle,
 } from 'react-native';
 import Markdown, { type ASTNode, type RenderRules } from 'react-native-markdown-display';
 import Animated, {
@@ -27,6 +40,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { detectCalloutKind } from '@/lib/markdown-enrich';
 import { createMarkdownItWithMath, isMathFenceLanguage } from '@/lib/markdown-math';
 import { preprocessMarkdown } from '@/lib/markdown-cleanup';
+import { tableColumnLayout, type TableColumnLayout } from '@/lib/markdown-table-layout';
 import {
   sanitizeLatex,
   splitTextWithInlineMath,
@@ -101,6 +115,106 @@ function markHighlightStyle(theme: Theme): TextStyle {
       },
     }),
   };
+}
+
+function isTextElementType(type: unknown): boolean {
+  if (type === Text || type === Animated.Text) return true;
+  if (type === 'Text' || type === 'RCTText') return true;
+  if (typeof type === 'function' || (typeof type === 'object' && type !== null)) {
+    const name =
+      (type as { displayName?: string; name?: string }).displayName ??
+      (type as { name?: string }).name;
+    return name === 'Text' || name === 'AnimatedText';
+  }
+  return false;
+}
+
+/** Native Text cannot host Views/WebViews; mixed children must stay a View. */
+function containsNativeView(children: ReactNode): boolean {
+  return Children.toArray(children).some((child) => {
+    if (child == null || typeof child === 'boolean') return false;
+    if (typeof child === 'string' || typeof child === 'number') return false;
+    if (!isValidElement(child)) return false;
+    if (isTextElementType(child.type)) {
+      return containsNativeView((child.props as { children?: ReactNode }).children);
+    }
+    return true;
+  });
+}
+
+const NATIVE_VIEW_AST_TYPES = new Set([
+  'math_inline',
+  'math_block',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
+  'fence',
+  'code_block',
+  'bullet_list',
+  'ordered_list',
+  'blockquote',
+  'hr',
+  'image',
+  'blocklink',
+  'html_block',
+]);
+
+function astNodeContainsNativeView(node: ASTNode): boolean {
+  if (NATIVE_VIEW_AST_TYPES.has(node.type)) return true;
+  if (
+    node.type === 'text' &&
+    splitTextWithInlineMath(node.content).some((part) => part.kind === 'math')
+  ) {
+    return true;
+  }
+  return (node.children ?? []).some(astNodeContainsNativeView);
+}
+
+function shouldAvoidNativeTextWrapper(node: ASTNode, children: ReactNode): boolean {
+  return containsNativeView(children) || astNodeContainsNativeView(node);
+}
+
+function wrapInlineContent(
+  node: ASTNode,
+  children: ReactNode,
+  parentNodes: ASTNode[],
+  textStyle: TextStyle | Array<TextStyle | undefined | null>,
+  extra?: { onPress?: () => void; mixedStyle?: ViewStyle },
+) {
+  const key = buildStableKey(node, parentNodes);
+  if (Platform.OS === 'web' || !shouldAvoidNativeTextWrapper(node, children)) {
+    return (
+      <Text key={key} style={textStyle} onPress={extra?.onPress}>
+        {children}
+      </Text>
+    );
+  }
+  if (extra?.onPress) {
+    return (
+      <Pressable key={key} onPress={extra.onPress} style={extra.mixedStyle ?? wrapperStyles.inlineMixed}>
+        <View collapsable={false} style={wrapperStyles.inlineMixed}>
+          {children}
+        </View>
+      </Pressable>
+    );
+  }
+  return (
+    <View collapsable={false} key={key} style={extra?.mixedStyle ?? wrapperStyles.inlineMixed}>
+      {children}
+    </View>
+  );
+}
+
+function listItemMarker(node: ASTNode, parent: ASTNode | undefined): string {
+  if (parent?.type === 'ordered_list') {
+    const start = Number(parent.attributes?.start ?? 1);
+    const n = Number.isFinite(start) ? start + node.index : node.index + 1;
+    return `${n}${node.markup || '.'}`;
+  }
+  return Platform.OS === 'ios' ? '\u00B7' : '\u2022';
 }
 
 function withAlpha(hex: string, alpha: number): string {
@@ -378,6 +492,15 @@ function getFenceLanguage(node: ASTNode): string {
 // Table
 // ---------------------------------------------------------------------------
 
+const DEFAULT_TABLE_LAYOUT: TableColumnLayout = {
+  cellWidth: 0,
+  tableWidth: 0,
+  scrollable: false,
+  useFlex: true,
+};
+
+const TableLayoutContext = createContext<TableColumnLayout>(DEFAULT_TABLE_LAYOUT);
+
 function getTableRows(node: ASTNode): string[][] {
   const rows: string[][] = [];
 
@@ -408,9 +531,19 @@ function LearningTable({
   border: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const [containerWidth, setContainerWidth] = useState(0);
   const rows = useMemo(() => getTableRows(node), [node]);
   const columnCount = rows[0]?.length ?? 0;
   const dataRowCount = Math.max(0, rows.length - 1);
+  const layout = useMemo(
+    () => tableColumnLayout(columnCount, containerWidth),
+    [columnCount, containerWidth],
+  );
+
+  function handleLayout(event: LayoutChangeEvent) {
+    const next = Math.round(event.nativeEvent.layout.width);
+    if (next > 0 && next !== containerWidth) setContainerWidth(next);
+  }
 
   async function handleCopy() {
     const tableText = rows.map((row) => row.join('\t')).join('\n');
@@ -420,8 +553,18 @@ function LearningTable({
     setTimeout(() => setCopied(false), 1500);
   }
 
+  const tableWidthStyle =
+    containerWidth > 0 ? { width: layout.tableWidth } : tableStyles.tableFill;
+
+  const tableGrid = (
+    <View style={[tableStyles.table, tableWidthStyle, { backgroundColor: theme.background }]}>
+      {children}
+    </View>
+  );
+
   return (
     <View
+      onLayout={handleLayout}
       style={[
         tableStyles.card,
         {
@@ -468,16 +611,20 @@ function LearningTable({
         </Pressable>
       </View>
 
-      <ScrollView
-        horizontal
-        nestedScrollEnabled
-        showsHorizontalScrollIndicator
-        style={tableStyles.scrollView}
-        contentContainerStyle={tableStyles.scrollContent}>
-        <View style={[tableStyles.table, { backgroundColor: theme.background }]}>
-          {children}
-        </View>
-      </ScrollView>
+      <TableLayoutContext.Provider value={layout}>
+        {layout.scrollable ? (
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator
+            style={tableStyles.scrollView}
+            contentContainerStyle={{ width: layout.tableWidth }}>
+            {tableGrid}
+          </ScrollView>
+        ) : (
+          <View style={tableStyles.tableHost}>{tableGrid}</View>
+        )}
+      </TableLayoutContext.Provider>
 
       <View
         style={[
@@ -491,6 +638,51 @@ function LearningTable({
           Compare each row across the columns to spot key differences.
         </Text>
       </View>
+    </View>
+  );
+}
+
+function TableCell({
+  children,
+  isHeader,
+  isFirst,
+  isLast,
+  headerDivider,
+  rowBorder,
+  firstColumnBg,
+}: {
+  children: ReactNode;
+  isHeader: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  headerDivider: string;
+  rowBorder: string;
+  firstColumnBg: string;
+}) {
+  const { cellWidth, useFlex } = useContext(TableLayoutContext);
+  const sizeStyle =
+    useFlex || cellWidth <= 0
+      ? tableStyles.flexCell
+      : {
+          width: cellWidth,
+          minWidth: cellWidth,
+          maxWidth: cellWidth,
+          flexGrow: 0,
+          flexShrink: 0,
+        };
+
+  return (
+    <View
+      style={[
+        isHeader ? tableStyles.th : tableStyles.td,
+        sizeStyle,
+        !isHeader && isFirst ? { backgroundColor: firstColumnBg } : null,
+        !isLast && {
+          borderRightColor: isHeader ? headerDivider : rowBorder,
+          borderRightWidth: StyleSheet.hairlineWidth,
+        },
+      ]}>
+      {children}
     </View>
   );
 }
@@ -569,51 +761,44 @@ function createTableRules(theme: Theme, stableKey: typeof buildStableKey): Rende
     // Header cell
     th: (node, children, parentNodes) => {
       const parent = parentNodes[0];
-      const columnCount = Array.isArray(parent?.children) ? parent.children.length : 0;
       const isLast =
         parent && Array.isArray(parent.children)
           ? node.index === parent.children.length - 1
           : false;
 
       return (
-        <View
+        <TableCell
           key={stableKey(node, parentNodes)}
-          style={[
-            tableStyles.th,
-            columnCount <= 3 ? tableStyles.compactCell : tableStyles.wideCell,
-            !isLast && {
-              borderRightColor: headerDivider,
-              borderRightWidth: StyleSheet.hairlineWidth,
-            },
-          ]}>
+          isHeader
+          isFirst={node.index === 0}
+          isLast={isLast}
+          headerDivider={headerDivider}
+          rowBorder={rowBorder}
+          firstColumnBg={firstColumnBg}>
           {children}
-        </View>
+        </TableCell>
       );
     },
 
     // Data cell
     td: (node, children, parentNodes) => {
       const parent = parentNodes[0];
-      const columnCount = Array.isArray(parent?.children) ? parent.children.length : 0;
       const isLast =
         parent && Array.isArray(parent.children)
           ? node.index === parent.children.length - 1
           : false;
 
       return (
-        <View
+        <TableCell
           key={stableKey(node, parentNodes)}
-          style={[
-            tableStyles.td,
-            columnCount <= 3 ? tableStyles.compactCell : tableStyles.wideCell,
-            node.index === 0 && { backgroundColor: firstColumnBg },
-            !isLast && {
-              borderRightColor: rowBorder,
-              borderRightWidth: StyleSheet.hairlineWidth,
-            },
-          ]}>
+          isHeader={false}
+          isFirst={node.index === 0}
+          isLast={isLast}
+          headerDivider={headerDivider}
+          rowBorder={rowBorder}
+          firstColumnBg={firstColumnBg}>
           {children}
-        </View>
+        </TableCell>
       );
     },
   };
@@ -623,40 +808,45 @@ function createTableRules(theme: Theme, stableKey: typeof buildStableKey): Rende
 // Markdown styles
 // ---------------------------------------------------------------------------
 
-function createMarkdownStyles(theme: Theme, textColor?: string) {
+function createMarkdownStyles(theme: Theme, textColor?: string, kidMode = false) {
   const bodyColor = textColor ?? theme.proseBody;
   const headingColor = textColor ?? theme.proseHeading;
+  const bodySize = kidMode ? 19 : 16;
+  const bodyLine = kidMode ? 28 : 24;
 
   return StyleSheet.create({
     body: {
       color: bodyColor,
-      fontSize: 16,
-      lineHeight: 24,
+      fontSize: bodySize,
+      lineHeight: bodyLine,
     },
     paragraph: {
       marginTop: 0,
       marginBottom: Spacing.two,
+      textAlign: kidMode ? 'left' : 'justify',
+      width: '100%',
+      alignSelf: 'stretch',
     },
     heading1: {
       color: headingColor,
-      fontSize: 24,
-      lineHeight: 32,
+      fontSize: kidMode ? 26 : 24,
+      lineHeight: kidMode ? 34 : 32,
       fontWeight: '700',
       letterSpacing: -0.4,
       marginBottom: Spacing.two,
     },
     heading2: {
       color: headingColor,
-      fontSize: 20,
-      lineHeight: 28,
+      fontSize: kidMode ? 22 : 20,
+      lineHeight: kidMode ? 30 : 28,
       fontWeight: '700',
       letterSpacing: -0.2,
       marginBottom: Spacing.two,
     },
     heading3: {
       color: headingColor,
-      fontSize: 18,
-      lineHeight: 26,
+      fontSize: kidMode ? 20 : 18,
+      lineHeight: kidMode ? 28 : 26,
       fontWeight: '700',
       marginBottom: Spacing.one,
     },
@@ -704,6 +894,7 @@ function createMarkdownStyles(theme: Theme, textColor?: string) {
     }),
     text: {
       color: bodyColor,
+      ...(!textColor ? { textAlign: 'justify' as const } : null),
       ...Platform.select({
         web: { display: 'inline' as const },
         default: { flexShrink: 1, minWidth: 0 },
@@ -728,12 +919,20 @@ function createMarkdownStyles(theme: Theme, textColor?: string) {
     },
     bullet_list: {
       marginBottom: Spacing.two,
+      width: '100%',
+      alignSelf: 'stretch',
     },
     ordered_list: {
       marginBottom: Spacing.two,
+      width: '100%',
+      alignSelf: 'stretch',
     },
     list_item: {
       marginBottom: Spacing.one,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      width: '100%',
+      alignSelf: 'stretch',
     },
     bullet_list_icon: {
       marginLeft: 0,
@@ -750,38 +949,20 @@ function createMarkdownStyles(theme: Theme, textColor?: string) {
       fontSize: 16,
       minWidth: 20,
     },
-    bullet_list_content: Platform.select({
-      web: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'column',
-        alignItems: 'stretch',
-      },
-      default: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'flex-start',
-        flexShrink: 1,
-      },
-    }),
-    ordered_list_content: Platform.select({
-      web: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'column',
-        alignItems: 'stretch',
-      },
-      default: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'flex-start',
-        flexShrink: 1,
-      },
-    }),
+    bullet_list_content: {
+      flex: 1,
+      minWidth: 0,
+      width: '100%',
+      flexDirection: 'column',
+      alignItems: 'stretch',
+    },
+    ordered_list_content: {
+      flex: 1,
+      minWidth: 0,
+      width: '100%',
+      flexDirection: 'column',
+      alignItems: 'stretch',
+    },
     code_inline: {
       fontFamily: Fonts.mono,
       fontSize: 14,
@@ -853,6 +1034,8 @@ type MarkdownTextProps = {
   textColor?: string;
   /** While the assistant is still generating, close open math delimiters for live rendering. */
   isStreaming?: boolean;
+  /** Kindergarten: larger body text. */
+  kidMode?: boolean;
 };
 
 function renderMixedText(
@@ -872,10 +1055,11 @@ function renderMixedText(
 
   return parts.map((part, index) =>
     part.kind === 'math' ? (
-      <View
-        key={mathKey(part.displayMode ? 'block' : 'inline', part.value)}
-        style={part.displayMode ? wrapperStyles.mathBlock : wrapperStyles.mathInline}>
-        <MathFormula
+        <View
+          collapsable={false}
+          key={mathKey(part.displayMode ? 'block' : 'inline', part.value)}
+          style={part.displayMode ? wrapperStyles.mathBlock : wrapperStyles.mathInline}>
+          <MathFormula
           latex={part.value}
           displayMode={part.displayMode}
           color={
@@ -918,6 +1102,7 @@ function createMathRules(
         node.content.includes('\n') || /\\begin\{/.test(node.content);
       return (
         <View
+          collapsable={false}
           key={mathKey(displayMode ? 'block' : 'inline', node.content)}
           style={displayMode ? wrapperStyles.mathBlock : wrapperStyles.mathInline}>
           <MathFormula
@@ -933,7 +1118,10 @@ function createMathRules(
       if (!sanitizeLatex(node.content)) return null;
       const textColor = getTextColor();
       return (
-        <View key={buildStableKey(node, parentNodes)} style={wrapperStyles.mathBlock}>
+        <View
+          collapsable={false}
+          key={buildStableKey(node, parentNodes)}
+          style={wrapperStyles.mathBlock}>
           <MathFormula
             key={mathKey('block', node.content)}
             latex={node.content}
@@ -944,18 +1132,97 @@ function createMathRules(
         </View>
       );
     },
-    textgroup: (node, children, parentNodes) => (
-      <View key={buildStableKey(node, parentNodes)} style={wrapperStyles.textgroup}>
-        {children}
-      </View>
-    ),
-    paragraph: (node, children, parentNodes, styles) => (
-      <View
-        key={buildStableKey(node, parentNodes)}
-        style={[styles._VIEW_SAFE_paragraph, wrapperStyles.paragraph]}>
-        {children}
-      </View>
-    ),
+    textgroup: (node, children, parentNodes) => {
+      if (Platform.OS === 'web' || shouldAvoidNativeTextWrapper(node, children)) {
+        return (
+          <View
+            collapsable={false}
+            key={buildStableKey(node, parentNodes)}
+            style={
+              Platform.OS === 'web' ? wrapperStyles.textgroup : wrapperStyles.textgroupMixed
+            }>
+            {children}
+          </View>
+        );
+      }
+      return (
+        <Text key={buildStableKey(node, parentNodes)} style={wrapperStyles.textgroup}>
+          {children}
+        </Text>
+      );
+    },
+    paragraph: (node, children, parentNodes, styles) => {
+      const isUserProse = Boolean(getTextColor());
+      const paragraphStyle = [
+        styles._VIEW_SAFE_paragraph,
+        wrapperStyles.paragraph,
+        isUserProse ? { textAlign: 'left' as const } : null,
+      ];
+      if (Platform.OS === 'web') {
+        return (
+          <View
+            key={buildStableKey(node, parentNodes)}
+            style={paragraphStyle}
+            {...(!isUserProse ? ({ dataSet: { md: 'paragraph' } } as object) : null)}>
+            {children}
+          </View>
+        );
+      }
+      if (shouldAvoidNativeTextWrapper(node, children)) {
+        return (
+          <View
+            collapsable={false}
+            key={buildStableKey(node, parentNodes)}
+            style={[paragraphStyle, wrapperStyles.paragraphMixed]}>
+            {children}
+          </View>
+        );
+      }
+      return (
+        <Text key={buildStableKey(node, parentNodes)} style={paragraphStyle}>
+          {children}
+        </Text>
+      );
+    },
+    strong: (node, children, parentNodes, styles) =>
+      wrapInlineContent(node, children, parentNodes, styles.strong),
+    em: (node, children, parentNodes, styles) =>
+      wrapInlineContent(node, children, parentNodes, styles.em),
+    s: (node, children, parentNodes, styles) =>
+      wrapInlineContent(node, children, parentNodes, styles.s),
+    inline: (node, children, parentNodes, styles) =>
+      wrapInlineContent(node, children, parentNodes, styles.inline),
+    span: (node, children, parentNodes, styles) =>
+      wrapInlineContent(node, children, parentNodes, styles.span),
+    link: (node, children, parentNodes, styles, onLinkPress?: (url: string) => boolean) =>
+      wrapInlineContent(node, children, parentNodes, styles.link, {
+        onPress: () => {
+          const href = String(node.attributes?.href ?? '');
+          if (!href) return;
+          if (onLinkPress) {
+            if (onLinkPress(href)) void Linking.openURL(href);
+            return;
+          }
+          void Linking.openURL(href);
+        },
+      }),
+    list_item: (node, children, parentNodes, styles) => {
+      const parent = parentNodes[0];
+      const isOrdered = parent?.type === 'ordered_list';
+      const iconStyle = isOrdered ? styles.ordered_list_icon : styles.bullet_list_icon;
+      return (
+        <View
+          key={buildStableKey(node, parentNodes)}
+          style={[styles._VIEW_SAFE_list_item, wrapperStyles.listItem]}>
+          <Text style={iconStyle} accessible={false}>
+            {listItemMarker(node, parent)}
+          </Text>
+          <View collapsable={false} style={wrapperStyles.listItemContent}>
+            {children}
+          </View>
+        </View>
+      );
+    },
     blockquote: (node, children, parentNodes, styles) => {
       const kind = getTextColor() ? null : detectCalloutKind(flattenAstText(node));
       if (kind) {
@@ -993,7 +1260,10 @@ function createMathRules(
       );
       if (mixed) {
         return (
-          <View key={pathKey} style={wrapperStyles.textgroup}>
+          <View
+            collapsable={false}
+            key={pathKey}
+            style={Platform.OS === 'web' ? wrapperStyles.textgroup : wrapperStyles.textgroupMixed}>
             {mixed}
           </View>
         );
@@ -1011,7 +1281,7 @@ function createMathRules(
   };
 }
 
-export function MarkdownText({ content, textColor, isStreaming = false }: MarkdownTextProps) {
+export function MarkdownText({ content, textColor, isStreaming = false, kidMode = false }: MarkdownTextProps) {
   const theme = useTheme();
   const textColorRef = useRef(textColor);
   textColorRef.current = textColor;
@@ -1024,7 +1294,10 @@ export function MarkdownText({ content, textColor, isStreaming = false }: Markdo
   );
   const contentRef = useRef(processedContent);
   contentRef.current = processedContent;
-  const mdStyles = useMemo(() => createMarkdownStyles(theme, textColor), [theme, textColor]);
+  const mdStyles = useMemo(
+    () => createMarkdownStyles(theme, textColor, kidMode),
+    [theme, textColor, kidMode],
+  );
   const markdownit = useMemo(() => createMarkdownItWithMath(), []);
   const mathOccurrenceRef = useRef(0);
 
@@ -1039,7 +1312,7 @@ export function MarkdownText({ content, textColor, isStreaming = false }: Markdo
         if (isMathFenceLanguage(language)) {
           const fenceLatex = trimFenceContent(node.content);
           return (
-            <View key={pathKey} style={wrapperStyles.mathBlock}>
+            <View collapsable={false} key={pathKey} style={wrapperStyles.mathBlock}>
               <MathFormula
                 key={mathKey('block', fenceLatex)}
                 latex={fenceLatex}
@@ -1106,30 +1379,42 @@ const wrapperStyles = StyleSheet.create({
   paragraph: Platform.select({
     web: {
       display: 'block',
+      flexDirection: 'column',
+      flexWrap: 'nowrap',
+      alignItems: 'stretch',
+      width: '100%',
       marginTop: 0,
       marginBottom: Spacing.two,
+      textAlign: 'justify',
     },
     default: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'flex-start',
-      minWidth: 0,
+      width: '100%',
       marginTop: 0,
       marginBottom: Spacing.two,
+      textAlign: 'justify',
     },
   }),
+  paragraphMixed: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
   textgroup: Platform.select({
     web: {
       display: 'inline',
     },
     default: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'flex-start',
-      minWidth: 0,
       flexShrink: 1,
+      minWidth: 0,
     },
   }),
+  textgroupMixed: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    minWidth: 0,
+    flexShrink: 1,
+  },
   mathInline: Platform.select({
     web: {
       display: 'inline',
@@ -1144,6 +1429,25 @@ const wrapperStyles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'stretch',
     marginVertical: Spacing.one,
+  },
+  inlineMixed: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    minWidth: 0,
+    flexShrink: 1,
+  },
+  listItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    alignSelf: 'stretch',
+    width: '100%',
+  },
+  listItemContent: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'column',
+    alignItems: 'stretch',
   },
 });
 
@@ -1213,39 +1517,47 @@ const tableStyles = StyleSheet.create({
     maxWidth: '100%',
     alignSelf: 'stretch',
   },
-  scrollContent: {
-    flexGrow: 1,
-    minWidth: '100%',
+  tableHost: {
+    width: '100%',
+    maxWidth: '100%',
+    alignSelf: 'stretch',
+  },
+  tableFill: {
+    width: '100%',
+    maxWidth: '100%',
+    alignSelf: 'stretch',
   },
   table: {
-    alignSelf: 'flex-start',
-    minWidth: '100%',
+    alignSelf: 'stretch',
   },
   thead: {
-    overflow: 'hidden',
+    width: '100%',
   },
-  tbody: {},
+  tbody: {
+    width: '100%',
+  },
   tr: {
     flexDirection: 'row',
+    alignItems: 'stretch',
+    width: '100%',
   },
   th: {
     paddingVertical: 12,
     paddingHorizontal: Spacing.three,
     justifyContent: 'center',
+    minWidth: 0,
   },
   td: {
     paddingVertical: 10,
     paddingHorizontal: Spacing.three,
     justifyContent: 'center',
+    minWidth: 0,
   },
-  compactCell: {
+  flexCell: {
     flexGrow: 1,
+    flexShrink: 1,
     flexBasis: 0,
-    minWidth: 110,
-  },
-  wideCell: {
-    width: 168,
-    flexShrink: 0,
+    minWidth: 0,
   },
   learningHint: {
     paddingHorizontal: Spacing.three,

@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BrandLogo } from '@/components/brand-logo';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -549,9 +550,12 @@ export default function SettingsScreen() {
           </ThemedText>
         </Pressable>
 
-        <ThemedText type="small" themeColor="textSecondary" style={styles.footerNote}>
-          Sheyon Ai · {version} · Preferences sync on this device
-        </ThemedText>
+        <View style={styles.footerBrand}>
+          <BrandLogo size={36} rounded={9} />
+          <ThemedText type="small" themeColor="textSecondary" style={styles.footerNote}>
+            Sheyon Ai · {version} · Preferences sync on this device
+          </ThemedText>
+        </View>
       </ScrollView>
     </ThemedView>
   );
@@ -746,11 +750,15 @@ const styles = StyleSheet.create({
       web: { cursor: 'pointer' },
     }),
   },
+  footerBrand: {
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 8,
+  },
   footerNote: {
     textAlign: 'center',
     fontSize: 12,
     lineHeight: 16,
-    marginTop: 8,
   },
   pressed: {
     opacity: 0.72,

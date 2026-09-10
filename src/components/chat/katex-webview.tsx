@@ -59,9 +59,8 @@ export const KatexWebView = memo(function KatexWebView({
   const [inlineWidth, setInlineWidth] = useState(MIN_INLINE_WIDTH);
 
   useEffect(() => {
-    setHeight(minHeight);
-    setInlineWidth(MIN_INLINE_WIDTH);
-  }, [source, minHeight]);
+    setHeight((prev) => Math.max(prev, minHeight));
+  }, [minHeight]);
 
   const handleMessage = useCallback(
     (event: WebViewMessageEvent) => {

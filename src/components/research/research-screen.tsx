@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 
+import { BrandLogo } from '@/components/brand-logo';
 import { PaperCard } from '@/components/research/paper-card';
 import { ResearchDetailPanel } from '@/components/research/research-detail';
 import { ResearchGuide } from '@/components/research/research-guide';
@@ -103,6 +104,7 @@ export function ResearchScreen({ onAskAi }: ResearchScreenProps) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.column}>
           <View style={styles.header}>
+            <BrandLogo size={40} rounded={10} />
             <ThemedText style={styles.kicker}>Sheyon Ai</ThemedText>
             <ThemedText style={styles.title}>Research</ThemedText>
             <ThemedText type="small" themeColor="textSecondary" style={styles.subtitle}>

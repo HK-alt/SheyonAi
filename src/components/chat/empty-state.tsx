@@ -42,6 +42,7 @@ import {
   DZONGKHA_MODE_STARTERS,
   DEFAULT_DZONGKHA_MODE,
 } from '@/subject/dzongkha-lab';
+import { KidEmptyState } from '@/components/chat/kid-empty-state';
 import { Spacing } from '@/constants/theme';
 import { useAppSettings } from '@/context/app-settings-context';
 import { useTheme } from '@/hooks/use-theme';
@@ -54,6 +55,8 @@ import type {
   EnglishMode,
   GeographyMode,
   HistoryMode,
+  KindergartenMode,
+  KindergartenStage,
   MathMode,
   PhysicsMode,
   TutorMode,
@@ -84,6 +87,12 @@ function tint(hex: string, alpha: number) {
 type EmptyStateProps = {
   onSelectPrompt: (prompt: string) => void;
   subject?: Subject;
+  /** Kindergarten: kid-friendly greeting and starters only. */
+  simpleChat?: boolean;
+  /** Active Kindergarten activity mode. */
+  kindergartenMode?: KindergartenMode | null;
+  /** Active Kindergarten learning stage (ABC / Colors / Numbers / …). */
+  kindergartenStage?: KindergartenStage | null;
   /** Active coding workspace mode — shows mode-specific subtitle hints. */
   codingMode?: CodingMode | null;
   /** Active Personal Tutor mode — shows mode-specific subtitle hints. */
@@ -104,6 +113,9 @@ type EmptyStateProps = {
 export function EmptyState({
   onSelectPrompt,
   subject,
+  simpleChat = false,
+  kindergartenMode,
+  kindergartenStage,
   codingMode,
   tutorMode,
   mathMode,
@@ -119,6 +131,17 @@ export function EmptyState({
   const theme = useTheme();
   const { showSuggestions } = useAppSettings();
   const isWeb = Platform.OS === 'web';
+
+  if (simpleChat) {
+    return (
+      <KidEmptyState
+        mode={kindergartenMode ?? 'learn'}
+        stage={kindergartenStage ?? 'alphabet'}
+        onSelectPrompt={onSelectPrompt}
+      />
+    );
+  }
+
   const subjectConfig = getSubjectConfig(subject);
   const effectiveBiologyMode =
     subject === 'biology' ? (biologyMode ?? DEFAULT_BIOLOGY_MODE) : null;

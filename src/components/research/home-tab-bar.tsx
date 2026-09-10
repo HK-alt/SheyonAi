@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import Animated, {
@@ -9,9 +9,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BrandLogo } from '@/components/brand-logo';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { useThemePreference } from '@/context/theme-preference-context';
 import { useTheme } from '@/hooks/use-theme';
 
 export type HomeTab = 'chat' | 'camera' | 'research';
@@ -21,66 +21,104 @@ type HomeTabBarProps = {
   onChange: (tab: HomeTab) => void;
   /** When false, collapses for fullscreen chat scrolling. */
   visible?: boolean;
+  /**
+   * Mobile / narrow chrome: ☰ SheyonAI ✎ above the tab row.
+   * Desktop with persistent sidebar should leave this off.
+   */
+  showBrandRow?: boolean;
+  onOpenDrawer?: () => void;
+  onNewChat?: () => void;
+  /** Kindergarten: hide Vision/Research tabs (chat only). */
+  simpleChat?: boolean;
 };
 
 const HEADER_ANIM_MS = 220;
 const HEADER_EASING = Easing.out(Easing.cubic);
 
-const TAB_ACCENTS = {
-  light: {
-    chat: '#2563EB',
-    camera: '#7C3AED',
-    research: '#0D9488',
-  },
-  dark: {
-    chat: '#60A5FA',
-    camera: '#C4B5FD',
-    research: '#2DD4BF',
-  },
-} as const;
-
 const BASE_TABS = [
   {
     id: 'chat' as const,
     label: 'Chat',
-    icon: { ios: 'bubble.left' as const, android: 'chat' as const, web: 'chat' as const },
-    iconActive: { ios: 'bubble.left.fill' as const, android: 'chat' as const, web: 'chat' as const },
+    icon: {
+      ios: 'bubble.left.and.bubble.right' as const,
+      android: 'forum' as const,
+      web: 'forum' as const,
+    },
+    iconActive: {
+      ios: 'bubble.left.and.bubble.right.fill' as const,
+      android: 'forum' as const,
+      web: 'forum' as const,
+    },
   },
   {
     id: 'camera' as const,
-    nativeLabel: 'Camera',
-    webLabel: 'Vision',
-    icon: { ios: 'camera' as const, android: 'photo-camera' as const, web: 'visibility' as const },
+    label: 'Vision',
+    icon: {
+      ios: 'eye' as const,
+      android: 'visibility' as const,
+      web: 'visibility' as const,
+    },
     iconActive: {
-      ios: 'camera.fill' as const,
-      android: 'photo-camera' as const,
+      ios: 'eye.fill' as const,
+      android: 'visibility' as const,
       web: 'visibility' as const,
     },
   },
   {
     id: 'research' as const,
     label: 'Research',
-    icon: { ios: 'magnifyingglass' as const, android: 'search' as const, web: 'search' as const },
-    iconActive: { ios: 'magnifyingglass' as const, android: 'search' as const, web: 'search' as const },
+    icon: {
+      ios: 'doc.text.magnifyingglass' as const,
+      android: 'manage_search' as const,
+      web: 'manage_search' as const,
+    },
+    iconActive: {
+      ios: 'doc.text.magnifyingglass' as const,
+      android: 'manage_search' as const,
+      web: 'manage_search' as const,
+    },
   },
 ];
 
-function withAlpha(hex: string, alpha: number) {
-  const value = hex.replace('#', '');
-  const r = parseInt(value.slice(0, 2), 16);
-  const g = parseInt(value.slice(2, 4), 16);
-  const b = parseInt(value.slice(4, 6), 16);
-  return `rgba(${r},${g},${b},${alpha})`;
+function BrandIconButton({
+  onPress,
+  accessibilityLabel,
+  children,
+}: {
+  onPress?: () => void;
+  accessibilityLabel: string;
+  children: ReactNode;
+}) {
+  const theme = useTheme();
+
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+        styles.brandIconButton,
+        { backgroundColor: hovered ? theme.backgroundElement : 'transparent' },
+        pressed && styles.pressed,
+      ]}>
+      {children}
+    </Pressable>
+  );
 }
 
-export function HomeTabBar({ active, onChange, visible = true }: HomeTabBarProps) {
+export function HomeTabBar({
+  active,
+  onChange,
+  visible = true,
+  showBrandRow = false,
+  onOpenDrawer,
+  onNewChat,
+  simpleChat = false,
+}: HomeTabBarProps) {
   const theme = useTheme();
-  const { resolvedScheme } = useThemePreference();
   const insets = useSafeAreaInsets();
   const isWeb = Platform.OS === 'web';
-  const accents = TAB_ACCENTS[resolvedScheme];
-  const trackBg = isWeb ? (resolvedScheme === 'dark' ? '#252321' : '#EFEDE8') : theme.backgroundElement;
-  const trackBorder = theme.composerBorder;
 
   const progress = useSharedValue(visible ? 1 : 0);
   const measuredHeight = useSharedValue(0);
@@ -104,6 +142,11 @@ export function HomeTabBar({ active, onChange, visible = true }: HomeTabBarProps
     };
   });
 
+  // Desktop sidebar already covers nav; kindergarten has no Vision/Research tabs.
+  if (simpleChat && !showBrandRow) {
+    return null;
+  }
+
   return (
     <Animated.View style={[collapseStyle, { pointerEvents: visible ? 'auto' : 'none' }]}>
       <View
@@ -116,28 +159,56 @@ export function HomeTabBar({ active, onChange, visible = true }: HomeTabBarProps
         style={[
           styles.container,
           isWeb && styles.containerWeb,
+          showBrandRow && styles.containerWithBrand,
           {
-            paddingTop: insets.top + (isWeb ? 10 : 6),
+            paddingTop: insets.top + (showBrandRow ? (isWeb ? 6 : 4) : isWeb ? 10 : 8),
             borderBottomColor: theme.headerBorder,
             backgroundColor: theme.background,
             zIndex: 2,
           },
         ]}>
+        {showBrandRow ? (
+          <View style={styles.brandRow}>
+            <BrandIconButton onPress={onOpenDrawer} accessibilityLabel="Open conversations">
+              <SymbolView
+                name={{ ios: 'line.3.horizontal', android: 'menu', web: 'menu' }}
+                size={18}
+                weight="medium"
+                tintColor={theme.text}
+              />
+            </BrandIconButton>
+
+            <View style={styles.brandTitleWrap}>
+              <BrandLogo size={22} rounded={6} />
+              <ThemedText type="smallBold" style={styles.brandTitle} numberOfLines={1}>
+                SheyonAI
+              </ThemedText>
+            </View>
+
+            <BrandIconButton onPress={onNewChat} accessibilityLabel="Start new chat">
+              <SymbolView
+                name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
+                size={17}
+                weight="medium"
+                tintColor={theme.text}
+              />
+            </BrandIconButton>
+          </View>
+        ) : null}
+
+        {!simpleChat ? (
         <View
           accessibilityRole="tablist"
           style={[
-            styles.segment,
-            isWeb && styles.segmentWeb,
-            {
-              backgroundColor: trackBg,
-              borderColor: trackBorder,
-            },
+            styles.tabList,
+            isWeb && styles.tabListWeb,
+            showBrandRow && styles.tabListCompact,
           ]}>
           {BASE_TABS.map((tab) => {
             const selected = active === tab.id;
-            const accent = accents[tab.id];
-            const label = 'webLabel' in tab ? (isWeb ? tab.webLabel : tab.nativeLabel) : tab.label;
-            const tint = selected ? accent : theme.textSecondary;
+            const label = tab.label;
+            const tint = selected ? theme.text : theme.textSecondary;
+            const iconTint = selected ? theme.accent : theme.textSecondary;
 
             return (
               <Pressable
@@ -145,55 +216,50 @@ export function HomeTabBar({ active, onChange, visible = true }: HomeTabBarProps
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
                 accessibilityLabel={label}
-                hitSlop={6}
+                hitSlop={4}
                 onPress={() => onChange(tab.id)}
                 style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                   styles.tab,
                   isWeb && styles.tabWeb,
-                  selected && [
-                    styles.tabSelected,
-                    {
-                      backgroundColor: isWeb ? theme.composerBackground : theme.background,
-                      borderColor: isWeb
-                        ? withAlpha(accent, resolvedScheme === 'dark' ? 0.45 : 0.28)
-                        : trackBorder,
-                    },
-                  ],
-                  hovered && !selected && { backgroundColor: withAlpha(accent, 0.08) },
+                  showBrandRow && styles.tabCompact,
+                  hovered && !selected && { backgroundColor: theme.backgroundElement },
                   pressed && styles.pressed,
                 ]}>
-                <View
-                  style={[
-                    isWeb && styles.iconWell,
-                    selected &&
-                      isWeb && {
-                        backgroundColor: withAlpha(accent, resolvedScheme === 'dark' ? 0.22 : 0.14),
-                      },
-                  ]}>
+                <View style={styles.tabContent}>
                   <SymbolView
                     name={selected ? tab.iconActive : tab.icon}
-                    size={isWeb ? 15 : 13}
-                    tintColor={tint}
-                    weight={selected ? 'semibold' : 'regular'}
+                    size={isWeb ? 15 : 16}
+                    tintColor={iconTint}
+                    weight={selected ? 'semibold' : 'medium'}
                   />
+                  <ThemedText
+                    style={[
+                      styles.label,
+                      isWeb && styles.labelWeb,
+                      showBrandRow && styles.labelCompact,
+                      {
+                        color: tint,
+                        fontWeight: selected ? '600' : '500',
+                      },
+                    ]}
+                    numberOfLines={1}>
+                    {label}
+                  </ThemedText>
                 </View>
-                <ThemedText
+                <View
                   style={[
-                    styles.label,
-                    isWeb && styles.labelWeb,
+                    styles.indicator,
+                    showBrandRow && styles.indicatorCompact,
                     {
-                      color: tint,
-                      fontWeight: selected ? '700' : '500',
+                      backgroundColor: selected ? theme.accent : 'transparent',
                     },
                   ]}
-                  numberOfLines={1}>
-                  {label}
-                </ThemedText>
-                {selected ? <View style={[styles.activeBar, { backgroundColor: accent }]} /> : null}
+                />
               </Pressable>
             );
           })}
         </View>
+        ) : null}
       </View>
     </Animated.View>
   );
@@ -201,106 +267,122 @@ export function HomeTabBar({ active, onChange, visible = true }: HomeTabBarProps
 
 const styles = StyleSheet.create({
   container: {
-    alignItems: 'center',
+    alignItems: 'stretch',
     paddingHorizontal: Spacing.three,
-    paddingBottom: 8,
+    paddingBottom: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   containerWeb: {
     paddingHorizontal: Spacing.four,
-    paddingBottom: 12,
     ...Platform.select({
       web: {
-        boxShadow: '0 1px 0 rgba(26, 25, 21, 0.04)',
+        boxShadow: '0 1px 0 rgba(17, 17, 17, 0.04)',
       },
     }),
   },
-  segment: {
+  containerWithBrand: {
+    gap: 2,
+  },
+  brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
     width: '100%',
-    maxWidth: 300,
-    height: 32,
-    padding: 2,
-    borderRadius: 9,
-    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: 36,
+    gap: Spacing.two,
+    marginBottom: 2,
   },
-  segmentWeb: {
-    maxWidth: 460,
-    height: 46,
-    padding: 4,
-    borderRadius: 16,
-    borderWidth: 1,
+  brandIconButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
     ...Platform.select({
-      web: {
-        boxShadow: 'inset 0 1px 2px rgba(26, 25, 21, 0.04)',
-      },
+      web: { cursor: 'pointer' },
     }),
   },
-  tab: {
+  brandTitleWrap: {
     flex: 1,
-    height: 28,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    borderRadius: 7,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'transparent',
-    paddingHorizontal: 4,
-    overflow: 'hidden',
+    gap: 8,
+  },
+  brandTitle: {
+    fontSize: 16,
+    lineHeight: 20,
+    letterSpacing: -0.2,
+  },
+  tabList: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+  },
+  tabListWeb: {
+    maxWidth: 480,
+  },
+  tabListCompact: {
+    maxWidth: '100%',
+  },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 10,
+    paddingBottom: 10,
+    minHeight: 42,
     ...Platform.select({
       web: { cursor: 'pointer' },
     }),
   },
   tabWeb: {
-    height: 38,
-    gap: 7,
-    borderRadius: 12,
-    borderWidth: 1,
+    paddingTop: 12,
+    paddingBottom: 12,
+    minHeight: 44,
   },
-  tabSelected: {
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOpacity: 0.08,
-        shadowRadius: 3,
-        shadowOffset: { width: 0, height: 1 },
-      },
-      android: {
-        elevation: 1,
-      },
-      web: {
-        boxShadow: '0 1px 3px rgba(26, 25, 21, 0.08), 0 6px 16px rgba(26, 25, 21, 0.05)',
-      },
-    }),
+  tabCompact: {
+    paddingTop: 8,
+    paddingBottom: 9,
+    minHeight: 38,
   },
-  iconWell: {
-    width: 22,
-    height: 22,
-    borderRadius: 8,
+  tabContent: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
+    minHeight: 18,
   },
   label: {
-    fontSize: 11.5,
-    lineHeight: 14,
-    letterSpacing: 0.15,
+    fontSize: 13,
+    lineHeight: 17,
+    letterSpacing: -0.15,
   },
   labelWeb: {
     fontSize: 13.5,
     lineHeight: 18,
     letterSpacing: -0.2,
   },
-  activeBar: {
+  labelCompact: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    letterSpacing: -0.1,
+  },
+  indicator: {
     position: 'absolute',
+    left: '20%',
+    right: '20%',
     bottom: 0,
-    left: '22%',
-    right: '22%',
     height: 2,
     borderRadius: 999,
   },
+  indicatorCompact: {
+    left: '16%',
+    right: '16%',
+  },
   pressed: {
-    opacity: 0.78,
+    opacity: 0.72,
   },
 });

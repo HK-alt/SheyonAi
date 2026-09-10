@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BrandLogo } from '@/components/brand-logo';
 import { AssistantAvatar } from '@/components/chat/assistant-avatar';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -416,6 +417,7 @@ export function ConversationSidebar({
             paddingBottom: Math.max(insets.bottom, 12),
           },
         ]}>
+        <BrandLogo size={28} rounded={8} />
         <RailButton
           label="Expand sidebar"
           onPress={onToggleCollapsed}
@@ -1398,11 +1400,16 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     padding: 24,
     alignItems: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.18,
-    shadowRadius: 30,
-    elevation: 12,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: 16 },
+        shadowOpacity: 0.18,
+        shadowRadius: 30,
+      },
+      android: { elevation: 12 },
+      web: { boxShadow: '0 16px 40px rgba(0, 0, 0, 0.18)' },
+    }),
   },
   deleteModalIcon: {
     width: 48,

@@ -48,6 +48,8 @@ type MessageListProps = {
   onTutorFollowUp?: (mode: TutorMode, text: string) => void;
   onQuizReview?: (summary: string) => void;
   onCoachReply?: (text: string) => void;
+  kidMode?: boolean;
+  onKidChoice?: (text: string) => void;
   /** Hide on scroll down, show on scroll up (user-driven only). */
   onHeaderVisibilityChange?: (visible: boolean) => void;
   hasMoreOlder?: boolean;
@@ -73,6 +75,8 @@ export function MessageList({
   onTutorFollowUp,
   onQuizReview,
   onCoachReply,
+  kidMode = false,
+  onKidChoice,
   onHeaderVisibilityChange,
   hasMoreOlder,
   loadingOlder,
@@ -287,6 +291,8 @@ export function MessageList({
           onTutorFollowUp={onTutorFollowUp}
           onQuizReview={onQuizReview}
           onCoachReply={onCoachReply}
+          kidMode={kidMode}
+          onKidChoice={onKidChoice}
         />
       )}
       contentContainerStyle={styles.content}

@@ -24,18 +24,22 @@ export type AppSettings = {
   sendOnEnter: boolean;
   /** Global learning level for AI replies. */
   learningLevel: LearningLevel;
+  /** Kindergarten: AI reads replies aloud for kids. */
+  kidReadAloud: boolean;
 };
 
 const DEFAULTS: AppSettings = {
   showSuggestions: true,
   sendOnEnter: true,
   learningLevel: DEFAULT_LEARNING_LEVEL,
+  kidReadAloud: true,
 };
 
 type AppSettingsContextValue = AppSettings & {
   setShowSuggestions: (value: boolean) => void;
   setSendOnEnter: (value: boolean) => void;
   setLearningLevel: (value: LearningLevel) => void;
+  setKidReadAloud: (value: boolean) => void;
   updateSettings: (partial: Partial<AppSettings>) => void;
 };
 
@@ -49,6 +53,7 @@ function normalize(raw: unknown): AppSettings {
       typeof data.showSuggestions === 'boolean' ? data.showSuggestions : DEFAULTS.showSuggestions,
     sendOnEnter: typeof data.sendOnEnter === 'boolean' ? data.sendOnEnter : DEFAULTS.sendOnEnter,
     learningLevel: isLearningLevel(data.learningLevel) ? data.learningLevel : DEFAULTS.learningLevel,
+    kidReadAloud: typeof data.kidReadAloud === 'boolean' ? data.kidReadAloud : DEFAULTS.kidReadAloud,
   };
 }
 
@@ -95,15 +100,21 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     [updateSettings],
   );
 
+  const setKidReadAloud = useCallback(
+    (value: boolean) => updateSettings({ kidReadAloud: value }),
+    [updateSettings],
+  );
+
   const value = useMemo(
     () => ({
       ...settings,
       setShowSuggestions,
       setSendOnEnter,
       setLearningLevel,
+      setKidReadAloud,
       updateSettings,
     }),
-    [settings, setShowSuggestions, setSendOnEnter, setLearningLevel, updateSettings],
+    [settings, setShowSuggestions, setSendOnEnter, setLearningLevel, setKidReadAloud, updateSettings],
   );
 
   return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>;

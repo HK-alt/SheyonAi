@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+} from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -19,6 +25,7 @@ const WRONG = '#DC2626';
 type QuizCardProps = {
   quiz: ParsedTutorQuiz;
   onReview?: (summary: string) => void;
+  variant?: 'default' | 'kid';
 };
 
 type Response = { choice?: number; text?: string };
@@ -32,13 +39,15 @@ function tint(hex: string, alpha: number) {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
-export function QuizCard({ quiz, onReview }: QuizCardProps) {
+export function QuizCard({ quiz, onReview, variant = 'default' }: QuizCardProps) {
   const theme = useTheme();
+  const kid = variant === 'kid';
   const [index, setIndex] = useState(0);
   const [responses, setResponses] = useState<Response[]>(() => quiz.questions.map(() => ({})));
   const [checked, setChecked] = useState(false);
   const [timerOn, setTimerOn] = useState(false);
   const [remaining, setRemaining] = useState(() => Math.max(90, quiz.questions.length * 40));
+  const celebrate = useSharedValue(1);
 
   const total = quiz.questions.length;
   const safeIndex = Math.min(index, Math.max(total - 1, 0));
@@ -116,44 +125,59 @@ export function QuizCard({ quiz, onReview }: QuizCardProps) {
   function handleCheck() {
     if (!canCheck) return;
     setChecked(true);
+    if (kid) {
+      celebrate.value = withSequence(
+        withSpring(1.08, { damping: 8, stiffness: 280 }),
+        withSpring(1, { damping: 12, stiffness: 220 }),
+      );
+    }
   }
 
   function handleReview() {
     onReview?.(formatQuizReview(quiz, responses, score));
   }
 
+  const celebrateStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: celebrate.value }],
+  }));
+
   return (
-    <View
+    <Animated.View
       style={[
         styles.wrap,
+        kid && styles.wrapKid,
         {
           backgroundColor: theme.composerBackground,
           borderColor: theme.composerBorder,
           ...nativeShadowColor(theme.composerShadow),
         },
+        celebrateStyle,
       ]}>
       <View style={styles.header}>
-        <View style={[styles.mark, { backgroundColor: tint(QUIZ_ACCENT, 0.14) }]}>
+        <View style={[styles.mark, kid && styles.markKid, { backgroundColor: tint(QUIZ_ACCENT, 0.14) }]}>
           <SymbolView
             name={{ ios: 'list.clipboard.fill', android: 'quiz', web: 'quiz' }}
-            size={14}
+            size={kid ? 18 : 14}
             tintColor={QUIZ_ACCENT}
           />
         </View>
         <View style={styles.headerText}>
           <ThemedText type="small" themeColor="textSecondary" style={styles.kicker}>
-            Quiz
+            {kid ? 'Fun quiz' : 'Quiz'}
           </ThemedText>
-          <ThemedText type="smallBold" numberOfLines={1} style={[styles.topic, { color: theme.text }]}>
+          <ThemedText
+            type="smallBold"
+            numberOfLines={1}
+            style={[styles.topic, kid && styles.topicKid, { color: theme.text }]}>
             {quiz.topic}
           </ThemedText>
         </View>
-        <View style={[styles.counter, { backgroundColor: tint(QUIZ_ACCENT, 0.12) }]}>
-          <ThemedText style={[styles.counterText, { color: QUIZ_ACCENT }]}>
+        <View style={[styles.counter, kid && styles.counterKid, { backgroundColor: tint(QUIZ_ACCENT, 0.12) }]}>
+          <ThemedText style={[styles.counterText, kid && styles.counterTextKid, { color: QUIZ_ACCENT }]}>
             {checked ? `${score.correct}/${score.total}` : `${safeIndex + 1} / ${total}`}
           </ThemedText>
         </View>
-        {!checked ? (
+        {!checked && !kid ? (
           <Pressable
             onPress={() => setTimerOn(true)}
             accessibilityRole="button"
@@ -198,7 +222,9 @@ export function QuizCard({ quiz, onReview }: QuizCardProps) {
             borderColor: theme.composerBorder,
           },
         ]}>
-        <ThemedText style={[styles.prompt, { color: theme.text }]}>{question.prompt}</ThemedText>
+        <ThemedText style={[styles.prompt, kid && styles.promptKid, { color: theme.text }]}>
+          {question.prompt}
+        </ThemedText>
 
         {question.choices.length > 0 ? (
           <View style={styles.choices}>
@@ -235,12 +261,14 @@ export function QuizCard({ quiz, onReview }: QuizCardProps) {
                   accessibilityState={{ selected }}
                   style={({ pressed }) => [
                     styles.choice,
+                    kid && styles.choiceKid,
                     { backgroundColor: fill, borderColor: tone },
                     pressed && !checked && styles.pressed,
                   ]}>
                   <View
                     style={[
                       styles.letter,
+                      kid && styles.letterKid,
                       {
                         backgroundColor: selected || (showMark && isCorrect) ? tone : theme.backgroundElement,
                       },
@@ -248,6 +276,7 @@ export function QuizCard({ quiz, onReview }: QuizCardProps) {
                     <ThemedText
                       style={[
                         styles.letterText,
+                        kid && styles.letterTextKid,
                         {
                           color:
                             selected || (showMark && isCorrect) ? '#FFFFFF' : theme.text,
@@ -257,7 +286,9 @@ export function QuizCard({ quiz, onReview }: QuizCardProps) {
                     </ThemedText>
                   </View>
                   <View style={styles.choiceBody}>
-                    <ThemedText style={[styles.choiceText, { color: theme.text }]}>{choice}</ThemedText>
+                    <ThemedText style={[styles.choiceText, kid && styles.choiceTextKid, { color: theme.text }]}>
+                      {choice}
+                    </ThemedText>
                   </View>
                 </Pressable>
               );
@@ -313,6 +344,7 @@ export function QuizCard({ quiz, onReview }: QuizCardProps) {
             accessibilityLabel="Check answers"
             style={({ pressed }) => [
               styles.checkButton,
+              kid && styles.checkButtonKid,
               {
                 backgroundColor: canCheck ? QUIZ_ACCENT : theme.backgroundElement,
               },
@@ -321,9 +353,10 @@ export function QuizCard({ quiz, onReview }: QuizCardProps) {
             <ThemedText
               style={[
                 styles.checkLabel,
+                kid && styles.checkLabelKid,
                 { color: canCheck ? '#FFFFFF' : theme.textSecondary },
               ]}>
-              {canCheck ? 'Check answers' : `${answeredCount}/${total} answered`}
+              {canCheck ? (kid ? 'Check!' : 'Check answers') : `${answeredCount}/${total} answered`}
             </ThemedText>
           </Pressable>
         ) : onReview ? (
@@ -333,16 +366,17 @@ export function QuizCard({ quiz, onReview }: QuizCardProps) {
             accessibilityLabel="Get tutor feedback"
             style={({ pressed }) => [
               styles.checkButton,
+              kid && styles.checkButtonKid,
               { backgroundColor: CORRECT },
               pressed && styles.pressed,
             ]}>
-            <ThemedText style={[styles.checkLabel, { color: '#FFFFFF' }]}>
+            <ThemedText style={[styles.checkLabel, kid && styles.checkLabelKid, { color: '#FFFFFF' }]}>
               Tutor feedback
             </ThemedText>
           </Pressable>
         ) : (
-          <ThemedText style={[styles.scoreLabel, { color: CORRECT }]}>
-            Score {score.correct}/{score.total}
+          <ThemedText style={[styles.scoreLabel, kid && styles.scoreLabelKid, { color: CORRECT }]}>
+            {kid ? `Yay! ${score.correct}/${score.total}` : `Score ${score.correct}/${score.total}`}
           </ThemedText>
         )}
 
@@ -367,7 +401,7 @@ export function QuizCard({ quiz, onReview }: QuizCardProps) {
           />
         </Pressable>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -527,6 +561,64 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 13,
     fontWeight: '700',
+  },
+  wrapKid: {
+    borderRadius: 22,
+    padding: 14,
+    gap: 10,
+  },
+  markKid: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+  },
+  topicKid: {
+    fontSize: 16,
+    lineHeight: 20,
+  },
+  counterKid: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  counterTextKid: {
+    fontSize: 13,
+    lineHeight: 16,
+  },
+  promptKid: {
+    fontSize: 19,
+    lineHeight: 26,
+  },
+  choiceKid: {
+    minHeight: 56,
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+  },
+  letterKid: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+  },
+  letterTextKid: {
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  choiceTextKid: {
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: '600',
+  },
+  checkButtonKid: {
+    height: 44,
+    borderRadius: 22,
+  },
+  checkLabelKid: {
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  scoreLabelKid: {
+    fontSize: 18,
+    lineHeight: 24,
   },
   pressed: {
     opacity: 0.85,

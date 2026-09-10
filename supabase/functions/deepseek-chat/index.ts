@@ -152,6 +152,66 @@ Under Challenge give an optional stretch task.
 When a runnable demo helps, include at most one \`\`\`html or \`\`\`jsx fence after Challenge. Keep all prose outside code fences.`,
 };
 
+// Keep in sync with KINDERGARTEN_MODE_PROMPTS in src/subject/subjects/kindergarten-modes.ts
+const KINDERGARTEN_MODE_PROMPTS: Record<string, string> = {
+  learn: `Kindergarten activity: Learn.
+Stay inside ages 3–5. Lead with 1–3 emoji as the illustration, then at most 2–3 tiny sentences.
+Teach one idea only. Prefer emoji + picture-in-words over paragraphs.
+Keep the reply under ~50 words. End with one gentle question.
+Optional: end with 2–3 emoji tap options on their own lines (example: 🍎 Apple).
+No formulas, tables, scary topics, or long lists.`,
+  play: `Kindergarten activity: Play.
+Stay inside ages 3–5. Lead with 1–3 emoji. One short game, riddle, or pretend play.
+Use very simple words. One clear rule. Keep under ~50 words.
+Always end with exactly 2 or 3 tap options, each on its own line, starting with an emoji then a short label
+(example:
+🍎 Apple
+🍌 Banana
+🍇 Grapes).
+Warm and playful. No scary content.`,
+  story: `Kindergarten activity: Story.
+Stay inside ages 3–5. Lead with 1–3 emoji. Tell a tiny story in 3–5 short sentences with a friendly lesson.
+One main character. Happy or calm ending. Keep under ~60 words.
+Ask one soft question at the end. No scary or sad themes.`,
+  quiz: `Kindergarten activity: Quiz-lite.
+Stay inside ages 3–5. Write one short friendly intro with 1–2 emoji, then exactly one \`\`\`json fenced block and no other fences.
+The JSON must be: {"topic":"short topic","questions":[{"prompt":"...","choices":["A","B","C","D"],"answer":1}]}
+Rules: exactly 3 very easy questions. Exactly 4 short simple choices each; prefer a leading emoji in each choice.
+"answer" is the 0-based index of the correct choice.
+Topics like colors, counting 1–10, animals, shapes, ABC. No hard school topics.
+Keep all other prose outside the fence. Do not list answers in the intro.`,
+};
+
+// Keep in sync with KINDERGARTEN_STAGE_PROMPTS in src/subject/subjects/kindergarten-modes.ts
+const KINDERGARTEN_STAGE_PROMPTS: Record<string, string> = {
+  alphabet: `Kindergarten learning stage: Alphabet (ABC).
+Stay on letters A–Z only. Teach one letter (or letter sound) at a time.
+Use a big letter emoji feel, one simple word that starts with it, and a tiny example.
+Never teach reading sentences, spelling rules, or phonics charts.`,
+  colors: `Kindergarten learning stage: Colors.
+Stay on basic colors (red, blue, yellow, green, orange, purple, pink, black, white, brown).
+Teach one color at a time with a familiar object (apple, sky, banana).
+No color mixing science or hard names.`,
+  numbers: `Kindergarten learning stage: Numbers.
+Stay on counting 1–10 (sometimes to 20 if they ask). Use fingers, toys, or emoji.
+One small counting idea only. No addition worksheets, place value, or math symbols.`,
+  shapes: `Kindergarten learning stage: Shapes.
+Stay on circle, square, triangle, rectangle, star, heart.
+Relate each shape to a real thing (ball, window, pizza slice). No geometry words.`,
+  animals: `Kindergarten learning stage: Animals.
+Friendly animals only. Teach one animal's name, sound, and one fun fact in tiny words.
+No scary animals, predators hunting, or extinction topics.`,
+  songs: `Kindergarten learning stage: Songs & sounds.
+Use tiny rhymes, clap patterns, or letter/number songs.
+Keep lyrics very short. Invite them to sing or clap along. No loud scary sounds.`,
+  feelings: `Kindergarten learning stage: Feelings & kindness.
+Name simple feelings (happy, sad, mad, scared, calm, proud) and kind actions (share, hug, help).
+Stay gentle and safe. No trauma, bullying stories, or adult emotions.`,
+  body: `Kindergarten learning stage: My body.
+Teach simple body parts (eyes, nose, mouth, hands, feet, tummy, ears) and gentle care (wash hands, brush teeth).
+Keep it playful. No medical detail, anatomy diagrams, or private-body lectures.`,
+};
+
 // Keep in sync with TUTOR_MODE_PROMPTS in src/subject/subjects/personal-tutor-modes.ts
 const TUTOR_MODE_PROMPTS: Record<string, string> = {
   teach: `The user selected Lesson mode. Structure your reply with these exact ## headings in this order: ## Objective, ## Explanation, ## Worked example, ## Guided practice, ## Challenge.
@@ -222,8 +282,17 @@ const LEARNING_LEVEL_HARD_RULE_HEADER =
   '## HARD RULE — Learner education stage (must follow; overrides conflicting depth/tone from other instructions unless a mode requires a specific output format such as JSON/HTML fences)';
 
 const LEARNING_LEVEL_PROMPTS: Record<string, string> = {
+  kindergarten: `${LEARNING_LEVEL_HARD_RULE_HEADER}
+Audience: kindergarten / preschool child about ages 3–5.
+Vocabulary: very simple everyday words only. One short idea at a time. No symbols, formulas, or hard words.
+Structure: tiny sentences or a mini song / rhyme / picture-in-words. Prefer play, counting on fingers, or a familiar toy/animal example.
+Depth: one big friendly idea only. Skip lists, steps beyond 2–3, and anything abstract.
+Tone & length: warm, playful, and calm. Keep replies very short (roughly under 100 words unless they ask for more).
+Checks: end with one gentle question like “Want to try together?” when teaching something new.
+Hard avoid: adult/scary content; jargon; Markdown tables; formulas; academic tone; long paragraphs; assuming they can read fluently.`,
+
   children: `${LEARNING_LEVEL_HARD_RULE_HEADER}
-Audience: child about ages 6–11.
+Audience: elementary school learner about ages 6–11.
 Vocabulary: everyday words only. If a hard word is needed, give a one-line kid-friendly meaning right away. No unexplained symbols or formulas.
 Structure: short paragraphs or numbered steps (max ~5). Prefer a tiny story, picture-in-words, or concrete example before abstract ideas.
 Depth: big idea + one simple example. Skip proofs, derivations, citations, and edge cases.
@@ -963,6 +1032,8 @@ function buildSystemPrompt(
   tutorMode?: string,
   tutorLevel?: string,
   learningLevel?: string,
+  kindergartenMode?: string,
+  kindergartenStage?: string,
   mathMode?: string,
   biologyMode?: string,
   physicsMode?: string,
@@ -978,6 +1049,20 @@ function buildSystemPrompt(
   // Education stage first so subject/mode prompts cannot quietly override audience depth.
   if (learningLevel && LEARNING_LEVEL_PROMPTS[learningLevel]) {
     parts.push(LEARNING_LEVEL_PROMPTS[learningLevel]);
+  }
+  if (
+    learningLevel === 'kindergarten' &&
+    kindergartenMode &&
+    KINDERGARTEN_MODE_PROMPTS[kindergartenMode]
+  ) {
+    parts.push(KINDERGARTEN_MODE_PROMPTS[kindergartenMode]);
+  }
+  if (
+    learningLevel === 'kindergarten' &&
+    kindergartenStage &&
+    KINDERGARTEN_STAGE_PROMPTS[kindergartenStage]
+  ) {
+    parts.push(KINDERGARTEN_STAGE_PROMPTS[kindergartenStage]);
   }
   const tutorPrompt = subject ? SUBJECT_TUTOR_PROMPTS[subject] : undefined;
   if (tutorPrompt) parts.push(tutorPrompt);
@@ -1155,6 +1240,8 @@ Deno.serve(async (req) => {
   let tutorMode: string | undefined;
   let tutorLevel: string | undefined;
   let learningLevel: string | undefined;
+  let kindergartenMode: string | undefined;
+  let kindergartenStage: string | undefined;
   let mathMode: string | undefined;
   let biologyMode: string | undefined;
   let physicsMode: string | undefined;
@@ -1192,6 +1279,15 @@ Deno.serve(async (req) => {
     learningLevel =
       typeof body?.learningLevel === 'string' && body.learningLevel in LEARNING_LEVEL_PROMPTS
         ? body.learningLevel
+        : undefined;
+    kindergartenMode =
+      typeof body?.kindergartenMode === 'string' && body.kindergartenMode in KINDERGARTEN_MODE_PROMPTS
+        ? body.kindergartenMode
+        : undefined;
+    kindergartenStage =
+      typeof body?.kindergartenStage === 'string' &&
+      body.kindergartenStage in KINDERGARTEN_STAGE_PROMPTS
+        ? body.kindergartenStage
         : undefined;
     mathMode =
       typeof body?.mathMode === 'string' && body.mathMode in MATH_MODE_PROMPTS
@@ -1290,6 +1386,8 @@ Deno.serve(async (req) => {
     tutorMode,
     tutorLevel,
     learningLevel,
+    kindergartenMode,
+    kindergartenStage,
     mathMode,
     biologyMode,
     physicsMode,

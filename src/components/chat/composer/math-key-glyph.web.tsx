@@ -5,8 +5,6 @@ import { ThemedText } from '@/components/themed-text';
 import { Fonts } from '@/constants/theme';
 import { tryRenderKatex } from '@/lib/katex-render';
 
-import 'katex/dist/katex.min.css';
-
 type MathKeyGlyphProps = {
   label: string;
   preview?: string;

@@ -41,4 +41,6 @@ export type ComposerVariantProps = {
   equationVisual?: boolean;
   equationDisplayMode?: boolean;
   equationInputRef?: Ref<MathComposerHandle>;
+  /** Kindergarten: text + send only (no attach/voice). */
+  simpleChat?: boolean;
 };

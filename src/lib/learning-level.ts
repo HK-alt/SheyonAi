@@ -1,4 +1,5 @@
 export type LearningLevel =
+  | 'kindergarten'
   | 'children'
   | 'middle_school'
   | 'high_school'
@@ -16,8 +17,14 @@ export type LearningLevelOption = {
 
 export const LEARNING_LEVELS: LearningLevelOption[] = [
   {
+    id: 'kindergarten',
+    label: 'Kindergarten',
+    caption: 'Ages 3–5 · very simple words, songs, and play',
+    icon: { ios: 'teddybear', android: 'child_friendly', web: 'child_friendly' },
+  },
+  {
     id: 'children',
-    label: 'Children',
+    label: 'Elementary',
     caption: 'Ages 6–11 · simple words, stories, and fun examples',
     icon: { ios: 'figure.and.child.holdinghands', android: 'child_care', web: 'child_care' },
   },
@@ -66,8 +73,17 @@ const HARD_RULE_HEADER =
 
 /** Keep in sync with LEARNING_LEVEL_PROMPTS in supabase/functions/deepseek-chat and rag-chat. */
 export const LEARNING_LEVEL_PROMPTS: Record<LearningLevel, string> = {
+  kindergarten: `${HARD_RULE_HEADER}
+Audience: kindergarten / preschool child about ages 3–5.
+Vocabulary: very simple everyday words only. One short idea at a time. No symbols, formulas, or hard words.
+Structure: tiny sentences or a mini song / rhyme / picture-in-words. Prefer play, counting on fingers, or a familiar toy/animal example.
+Depth: one big friendly idea only. Skip lists, steps beyond 2–3, and anything abstract.
+Tone & length: warm, playful, and calm. Keep replies very short (roughly under 100 words unless they ask for more).
+Checks: end with one gentle question like “Want to try together?” when teaching something new.
+Hard avoid: adult/scary content; jargon; Markdown tables; formulas; academic tone; long paragraphs; assuming they can read fluently.`,
+
   children: `${HARD_RULE_HEADER}
-Audience: child about ages 6–11.
+Audience: elementary school learner about ages 6–11.
 Vocabulary: everyday words only. If a hard word is needed, give a one-line kid-friendly meaning right away. No unexplained symbols or formulas.
 Structure: short paragraphs or numbered steps (max ~5). Prefer a tiny story, picture-in-words, or concrete example before abstract ideas.
 Depth: big idea + one simple example. Skip proofs, derivations, citations, and edge cases.
@@ -132,6 +148,10 @@ Hard avoid: talking down; unexplained specialist dumps; ignoring the user’s st
 
 export function isLearningLevel(value: unknown): value is LearningLevel {
   return typeof value === 'string' && value in LEARNING_LEVEL_PROMPTS;
+}
+
+export function isKindergartenSimpleChat(level: LearningLevel): boolean {
+  return level === 'kindergarten';
 }
 
 export function learningLevelLabel(id: LearningLevel): string {

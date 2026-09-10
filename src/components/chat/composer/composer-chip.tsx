@@ -17,6 +17,8 @@ type ComposerChipProps = {
   active?: boolean;
   disabled?: boolean;
   onPress?: () => void;
+  /** Larger hit targets for Kindergarten. */
+  size?: 'default' | 'kid';
 };
 
 function tint(hex: string, alpha: number) {
@@ -36,9 +38,11 @@ export function ComposerChip({
   active,
   disabled,
   onPress,
+  size = 'default',
 }: ComposerChipProps) {
   const theme = useTheme();
   const isWeb = Platform.OS === 'web';
+  const kid = size === 'kid';
 
   return (
     <Pressable
@@ -50,6 +54,7 @@ export function ComposerChip({
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         styles.chip,
         isWeb && styles.chipWeb,
+        kid && styles.chipKid,
         {
           backgroundColor: isWeb
             ? active
@@ -77,11 +82,12 @@ export function ComposerChip({
         style={[
           styles.iconWell,
           isWeb && styles.iconWellWeb,
+          kid && styles.iconWellKid,
           { backgroundColor: tint(iconColor, active ? 0.22 : 0.14) },
         ]}>
         <SymbolView
           name={icon}
-          size={isWeb ? 14 : 15}
+          size={kid ? (isWeb ? 18 : 20) : isWeb ? 14 : 15}
           tintColor={iconColor}
           weight="medium"
         />
@@ -90,6 +96,7 @@ export function ComposerChip({
         style={[
           styles.chipText,
           isWeb && styles.chipTextWeb,
+          kid && styles.chipTextKid,
           {
             color: active ? iconColor : theme.text,
             fontWeight: active ? '700' : '600',
@@ -145,6 +152,23 @@ const styles = StyleSheet.create({
   chipTextWeb: {
     fontSize: 12,
     lineHeight: 16,
+  },
+  chipKid: {
+    borderRadius: 18,
+    paddingVertical: 8,
+    paddingLeft: 8,
+    paddingRight: 14,
+    gap: 10,
+    minHeight: 44,
+  },
+  iconWellKid: {
+    width: 32,
+    height: 32,
+    borderRadius: 12,
+  },
+  chipTextKid: {
+    fontSize: 15,
+    lineHeight: 20,
   },
   pressed: {
     opacity: 0.78,

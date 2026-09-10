@@ -14,33 +14,38 @@ import { useTheme } from '@/hooks/use-theme';
 
 export function ClassicComposer(props: ComposerVariantProps) {
   const theme = useTheme();
+  const simpleChat = props.simpleChat === true;
 
   return (
     <>
       {props.hint && <ComposerHint message={props.hint} />}
-      <AttachmentPreview attachments={props.attachments} onRemove={props.onRemoveAttachment} />
+      {!simpleChat ? (
+        <AttachmentPreview attachments={props.attachments} onRemove={props.onRemoveAttachment} />
+      ) : null}
       <View
         style={[
           styles.inputRow,
           { backgroundColor: theme.composerBackground, borderColor: theme.composerBorder },
         ]}>
-        <AttachButton onPress={props.onOpenAttachmentSheet} />
+        {!simpleChat ? <AttachButton onPress={props.onOpenAttachmentSheet} /> : null}
         <ComposerTextInput
           value={props.text}
           onChangeText={props.setText}
           placeholder={props.inputPlaceholder}
           onEnterSubmit={props.onPrimaryPress}
         />
-        <VoiceInputButton
-          disabled={props.isGenerating || props.isSending}
-          onTranscript={props.onAppendTranscript}
-          onListeningChange={(listening) => {
-            if (listening) props.setHint('Listening…');
-          }}
-          onUnavailable={() =>
-            props.setHint('Voice input requires a development build (not available in Expo Go)')
-          }
-        />
+        {!simpleChat ? (
+          <VoiceInputButton
+            disabled={props.isGenerating || props.isSending}
+            onTranscript={props.onAppendTranscript}
+            onListeningChange={(listening) => {
+              if (listening) props.setHint('Listening…');
+            }}
+            onUnavailable={() =>
+              props.setHint('Voice input requires a development build (not available in Expo Go)')
+            }
+          />
+        ) : null}
         <SendStopButton
           canSend={props.canSend}
           isGenerating={props.isGenerating}

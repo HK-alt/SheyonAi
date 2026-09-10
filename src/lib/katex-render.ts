@@ -85,23 +85,28 @@ export function tryRenderKatex(latex: string, displayMode: boolean): KatexRender
 
 /**
  * Wrap sanitized LaTeX for a native WebView.
- * createKaTeXHTML auto-renders `$` / `$$` delimiters with bundled KaTeX (no CDN).
+ * Prefer already-rendered KaTeX HTML (same as web) so incomplete formulas
+ * still paint while streaming; fall back to `$` / `$$` auto-render.
  */
 export function wrapKatexHtmlForWebView(
   latex: string,
   color: string,
   displayMode: boolean,
+  renderedHtml?: string,
 ): string {
   const trimmed = sanitizeLatex(latex);
-  if (!trimmed) return '';
+  if (!trimmed && !renderedHtml) return '';
 
-  const safe = escapeHtml(trimmed);
-  const delimited = displayMode
-    ? `<div style="text-align:center;width:100%;overflow-x:auto;">$$${safe}$$</div>`
-    : `$${safe}$`;
+  const inner = renderedHtml
+    ? displayMode
+      ? `<div style="text-align:center;width:100%;overflow-x:auto;">${renderedHtml}</div>`
+      : renderedHtml
+    : displayMode
+      ? `<div style="text-align:center;width:100%;overflow-x:auto;">$$${escapeHtml(trimmed)}$$</div>`
+      : `$${escapeHtml(trimmed)}$`;
 
   const html = createKaTeXHTML(
-    delimited,
+    inner,
     {
       'font-size': displayMode ? '18px' : '16px',
       'line-height': displayMode ? '1.8' : '1.5',

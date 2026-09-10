@@ -1,5 +1,6 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { BrandLogo } from '@/components/brand-logo';
 import { ThemedText } from '@/components/themed-text';
 import type {
   Slide,
@@ -1067,7 +1068,10 @@ export function PresentationSlideView({
       {/* Content flexes above an in-flow footer so mobile never clips the slide bottom. */}
       <View style={s.contentSlot}>{renderLayout(slide, lg, p)}</View>
       <View style={[s.footer, lg && s.footerLg, { backgroundColor: p.primary }]}>
-        <ThemedText style={[s.footerBrand, lg && s.footerBrandLg]}>Sheyon Ai</ThemedText>
+        <View style={s.footerBrandRow}>
+          <BrandLogo size={lg ? 16 : 12} rounded={3} />
+          <ThemedText style={[s.footerBrand, lg && s.footerBrandLg]}>Sheyon Ai</ThemedText>
+        </View>
         <ThemedText style={[s.footerCount, lg && s.footerCountLg]}>
           {pageNum} / {total}
         </ThemedText>
@@ -1354,6 +1358,11 @@ const s = StyleSheet.create({
     paddingHorizontal: 14,
   },
   footerLg: { height: 36, paddingHorizontal: 24 },
+  footerBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   footerBrand: {
     color: 'rgba(255,255,255,0.55)',
     fontSize: 9,

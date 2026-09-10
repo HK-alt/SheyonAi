@@ -2,7 +2,8 @@
  * Card chrome for admin charts.
  * Provides a titled container with optional right-side actions slot.
  */
-import { Platform, StyleSheet, View, type ReactNode } from 'react-native';
+import type { ReactNode } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';

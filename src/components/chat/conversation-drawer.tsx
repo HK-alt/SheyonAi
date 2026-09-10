@@ -31,9 +31,10 @@ const CLOSE_EASING = Easing.in(Easing.cubic);
 type ConversationDrawerProps = {
   visible: boolean;
   onClose: () => void;
+  onActivateConversation?: () => void;
 };
 
-export function ConversationDrawer({ visible, onClose }: ConversationDrawerProps) {
+export function ConversationDrawer({ visible, onClose, onActivateConversation }: ConversationDrawerProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -92,7 +93,11 @@ export function ConversationDrawer({ visible, onClose }: ConversationDrawerProps
             },
             panelStyle,
           ]}>
-          <ConversationSidebar variant="overlay" onRequestClose={onClose} />
+          <ConversationSidebar
+            variant="overlay"
+            onRequestClose={onClose}
+            onActivateConversation={onActivateConversation}
+          />
         </Animated.View>
       </GestureDetector>
     </View>

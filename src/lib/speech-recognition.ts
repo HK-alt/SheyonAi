@@ -44,7 +44,7 @@ async function loadNativeSpeechApi(): Promise<NativeSpeechApi | null> {
   }
   try {
     const loaded = await import('expo-speech-recognition');
-    const module = (loaded as { ExpoSpeechRecognitionModule?: NativeSpeechApi })
+    const module = (loaded as unknown as { ExpoSpeechRecognitionModule?: NativeSpeechApi })
       .ExpoSpeechRecognitionModule;
     if (!module || typeof module.isRecognitionAvailable !== 'function') {
       nativeSpeechApi = null;

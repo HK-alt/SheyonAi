@@ -79,6 +79,20 @@ export type TutorMode =
 
 export type TutorLevel = 'beginner' | 'intermediate' | 'advanced';
 
+/** Kindergarten simple-chat activity mode. */
+export type KindergartenMode = 'learn' | 'play' | 'story' | 'quiz';
+
+/** Kindergarten curriculum topics — very easy learning stages for ages 3–5. */
+export type KindergartenStage =
+  | 'alphabet'
+  | 'colors'
+  | 'numbers'
+  | 'shapes'
+  | 'animals'
+  | 'songs'
+  | 'feelings'
+  | 'body';
+
 export type MathMode = 'solve';
 
 /** Biology workspace: graph, diagram, interactive lab, or 3D anatomy viewer. */
@@ -119,6 +133,10 @@ export type SendMessagePayload = {
   tutorLevel?: TutorLevel;
   /** Global education level from Settings; adjusts explanation depth. */
   learningLevel?: LearningLevel;
+  /** Kindergarten activity mode (Learn / Play / Story / Quiz-lite). */
+  kindergartenMode?: KindergartenMode;
+  /** Kindergarten learning stage topic (Alphabet / Colors / Numbers / …). */
+  kindergartenStage?: KindergartenStage;
   /** Math workspace sub-mode; Solve uses structured step-by-step cards. */
   mathMode?: MathMode;
   /** Biology workspace: generate 3D anatomy or an interactive simulation. */

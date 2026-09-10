@@ -19,11 +19,14 @@ type WorkspaceComposerProps = ComposerVariantProps & {
 
 export function WorkspaceComposer({ accentColor, ...props }: WorkspaceComposerProps) {
   const theme = useTheme();
+  const simpleChat = props.simpleChat === true;
 
   return (
     <>
       {props.hint && <ComposerHint message={props.hint} />}
-      <AttachmentPreview attachments={props.attachments} onRemove={props.onRemoveAttachment} />
+      {!simpleChat ? (
+        <AttachmentPreview attachments={props.attachments} onRemove={props.onRemoveAttachment} />
+      ) : null}
       <View
         style={[
           styles.inputRow,
@@ -33,7 +36,7 @@ export function WorkspaceComposer({ accentColor, ...props }: WorkspaceComposerPr
           },
           Platform.OS === 'web' && styles.inputRowWeb,
         ]}>
-        <AttachButton onPress={props.onOpenAttachmentSheet} compact soft />
+        {!simpleChat ? <AttachButton onPress={props.onOpenAttachmentSheet} compact soft /> : null}
         {props.equationVisual ? (
           <MathComposerInput
             ref={props.equationInputRef}
@@ -52,19 +55,21 @@ export function WorkspaceComposer({ accentColor, ...props }: WorkspaceComposerPr
             onEnterSubmit={props.onPrimaryPress}
           />
         )}
-        <VoiceInputButton
-          disabled={props.isGenerating || props.isSending}
-          onTranscript={props.onAppendTranscript}
-          onListeningChange={(listening) => {
-            if (listening) props.setHint('Listening…');
-          }}
-          onUnavailable={() =>
-            props.setHint('Voice input requires a development build (not available in Expo Go)')
-          }
-          compact
-          soft
-          accentColor={accentColor}
-        />
+        {!simpleChat ? (
+          <VoiceInputButton
+            disabled={props.isGenerating || props.isSending}
+            onTranscript={props.onAppendTranscript}
+            onListeningChange={(listening) => {
+              if (listening) props.setHint('Listening…');
+            }}
+            onUnavailable={() =>
+              props.setHint('Voice input requires a development build (not available in Expo Go)')
+            }
+            compact
+            soft
+            accentColor={accentColor}
+          />
+        ) : null}
         <SendStopButton
           canSend={props.canSend}
           isGenerating={props.isGenerating}

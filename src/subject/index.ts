@@ -18,7 +18,11 @@ export { MindMapViewer } from '@/subject/mind-map-viewer';
 export { MindMapCard } from '@/subject/mind-map-card';
 export { MindMapActions } from '@/subject/mind-map-actions';
 export { MindMapExpandedPanel, MindMapModal } from '@/subject/mind-map-modal';
-export { mindMapToOutline } from '@/subject/mind-map-utils';
+export {
+  mindMapToOutline,
+  mindMapNodeCount,
+  mindMapTopicCount,
+} from '@/subject/mind-map-utils';
 export { MIND_MAP_SYSTEM_PROMPT } from '@/subject/mind-map-prompt';
 export { resolveMindMapContent, isMindMapFallback, inferMindMapFromText } from '@/subject/mind-map-inference';
 export type { MindElixirData, MindElixirNode, ParsedMindMap } from '@/subject/mind-map-types';

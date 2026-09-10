@@ -34,8 +34,16 @@ const LEARNING_LEVEL_HARD_RULE_HEADER =
   '## HARD RULE — Learner education stage (must follow; overrides conflicting depth/tone from other instructions unless a mode requires a specific output format such as JSON/HTML fences)';
 
 const LEARNING_LEVEL_PROMPTS: Record<string, string> = {
+  kindergarten: `${LEARNING_LEVEL_HARD_RULE_HEADER}
+Audience: kindergarten / preschool child about ages 3–5.
+Vocabulary: very simple everyday words only. One short idea at a time. No symbols, formulas, or hard words.
+Structure: tiny sentences or a mini song / rhyme / picture-in-words. Prefer play, counting on fingers, or a familiar toy/animal example.
+Depth: one big friendly idea only. Skip lists, steps beyond 2–3, and anything abstract.
+Tone & length: warm, playful, and calm. Keep replies very short (roughly under 100 words unless they ask for more).
+Checks: end with one gentle question like “Want to try together?” when teaching something new.
+Hard avoid: adult/scary content; jargon; Markdown tables; formulas; academic tone; long paragraphs; assuming they can read fluently.`,
   children: `${LEARNING_LEVEL_HARD_RULE_HEADER}
-Audience: child about ages 6–11.
+Audience: elementary school learner about ages 6–11.
 Vocabulary: everyday words only. If a hard word is needed, give a one-line kid-friendly meaning right away. No unexplained symbols or formulas.
 Structure: short paragraphs or numbered steps (max ~5). Prefer a tiny story, picture-in-words, or concrete example before abstract ideas.
 Depth: big idea + one simple example. Skip proofs, derivations, citations, and edge cases.

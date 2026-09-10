@@ -1,31 +1,60 @@
 const MIND_ELIXIR_VERSION = '5.12.2';
 const CDN = `https://cdn.jsdelivr.net/npm/mind-elixir@${MIND_ELIXIR_VERSION}`;
 
+/** Professional light canvas — cool slate ink, teal/blue branch accents (no purple glow). */
 const THEME_LATTE = JSON.stringify({
-  name: 'Latte',
-  palette: ['#4968a3','#3b88c4','#4fa3d4','#2b5b84','#367fa2','#5e93b7','#4a719c','#28567d','#214e6d','#336699'],
+  name: 'SheyonLight',
+  palette: [
+    '#0F766E',
+    '#1D4ED8',
+    '#0369A1',
+    '#15803D',
+    '#B45309',
+    '#0E7490',
+    '#1E40AF',
+    '#334155',
+    '#047857',
+    '#075985',
+  ],
   cssVar: {
-    '--main-color': '#444446',
-    '--main-bgcolor': '#ffffff',
-    '--color': '#777777',
-    '--bgcolor': '#f6f6f6',
-    '--panel-color': '#444446',
-    '--panel-bgcolor': '#ffffff',
-    '--panel-border-color': '#eaeaea',
+    '--main-color': '#0F172A',
+    '--main-bgcolor': '#FFFFFF',
+    '--color': '#475569',
+    '--bgcolor': '#F1F5F9',
+    '--panel-color': '#0F172A',
+    '--panel-bgcolor': '#FFFFFF',
+    '--panel-border-color': '#E2E8F0',
+    '--root-radius': '12px',
+    '--main-radius': '10px',
+    '--topic-padding': '8px 14px',
   },
 });
 
 const THEME_DARK = JSON.stringify({
-  name: 'Dark',
-  palette: ['#848FA0','#748BE9','#D2F9FE','#4145A5','#789AFA','#706CF4','#EF987F','#775DD5','#FCEECF','#DA7FBC'],
+  name: 'SheyonDark',
+  palette: [
+    '#2DD4BF',
+    '#60A5FA',
+    '#38BDF8',
+    '#4ADE80',
+    '#FBBF24',
+    '#22D3EE',
+    '#93C5FD',
+    '#CBD5E1',
+    '#34D399',
+    '#7DD3FC',
+  ],
   cssVar: {
-    '--main-color': '#ffffff',
-    '--main-bgcolor': '#2d3748',
-    '--color': '#cccccc',
-    '--bgcolor': '#1a202c',
-    '--panel-color': '#ffffff',
-    '--panel-bgcolor': '#2d3748',
-    '--panel-border-color': '#4a5568',
+    '--main-color': '#F8FAFC',
+    '--main-bgcolor': '#1E293B',
+    '--color': '#CBD5E1',
+    '--bgcolor': '#0F172A',
+    '--panel-color': '#F8FAFC',
+    '--panel-bgcolor': '#1E293B',
+    '--panel-border-color': '#334155',
+    '--root-radius': '12px',
+    '--main-radius': '10px',
+    '--topic-padding': '8px 14px',
   },
 });
 
@@ -37,8 +66,41 @@ export const MIND_MAP_HTML = `<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <link rel="stylesheet" href="${CDN}/dist/MindElixir.css" />
   <style>
-    html, body { margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden; background: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden;
+      background: transparent;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
     #map { height: 100%; width: 100%; }
+    /* Soft canvas + refined node chrome on top of Mind Elixir defaults */
+    .mind-elixir-container,
+    .map-container,
+    #map > div {
+      background:
+        radial-gradient(ellipse 80% 55% at 50% 42%, rgba(15, 118, 110, 0.06), transparent 70%),
+        radial-gradient(ellipse 60% 40% at 80% 10%, rgba(29, 78, 216, 0.04), transparent 55%) !important;
+    }
+    .mind-elixir .root,
+    me-root,
+    .root {
+      font-weight: 700 !important;
+      letter-spacing: -0.02em !important;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(15, 23, 42, 0.06) !important;
+    }
+    .mind-elixir .main,
+    me-main,
+    .main {
+      font-weight: 600 !important;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+    }
+    .lines,
+    .lt,
+    .lb,
+    .rt,
+    .rb {
+      stroke-opacity: 0.75 !important;
+    }
   </style>
 </head>
 <body>
@@ -68,6 +130,7 @@ export const MIND_MAP_HTML = `<!DOCTYPE html>
       if (mind) {
         try { mind.changeTheme(THEMES[scheme] || THEMES.light); } catch(e) {}
       }
+      document.documentElement.setAttribute('data-theme', scheme === 'dark' ? 'dark' : 'light');
     }
 
     function initMap(raw, scheme) {
@@ -96,6 +159,7 @@ export const MIND_MAP_HTML = `<!DOCTYPE html>
           theme: THEMES[currentTheme] || THEMES.light,
         });
         mind.init(data);
+        applyTheme(currentTheme);
 
         mind.bus.addListener('selectNodes', function(nodes) {
           var node = nodes && nodes[0];

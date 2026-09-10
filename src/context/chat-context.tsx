@@ -457,6 +457,8 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
   const lastTutorModeByConversationRef = useRef<Record<string, string | undefined>>({});
   const lastTutorLevelByConversationRef = useRef<Record<string, string | undefined>>({});
   const lastLearningLevelByConversationRef = useRef<Record<string, string | undefined>>({});
+  const lastKindergartenModeByConversationRef = useRef<Record<string, string | undefined>>({});
+  const lastKindergartenStageByConversationRef = useRef<Record<string, string | undefined>>({});
   const lastMathModeByConversationRef = useRef<Record<string, string | undefined>>({});
   const lastBiologyModeByConversationRef = useRef<Record<string, string | undefined>>({});
   const lastPhysicsModeByConversationRef = useRef<Record<string, string | undefined>>({});
@@ -835,6 +837,8 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
       tutorMode?: string,
       tutorLevel?: string,
       learningLevel?: string,
+      kindergartenMode?: string,
+      kindergartenStage?: string,
       mathMode?: string,
       biologyMode?: string,
       physicsMode?: string,
@@ -901,7 +905,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
                 physicsField: isPhysicsFieldMode(physicsMode) ? true : undefined,
                 chemistryMolecule: isChemistryMoleculeMode(chemistryMode) ? true : undefined,
                 flashcards: tutorMode === 'cards' ? true : undefined,
-                quiz: tutorMode === 'test' ? true : undefined,
+                quiz: tutorMode === 'test' || kindergartenMode === 'quiz' ? true : undefined,
                 tutorHint: tutorMode === 'hint' ? true : undefined,
                 tutorCoach: tutorMode === 'no_answer' ? true : undefined,
                 tutorLesson: tutorMode === 'teach' ? true : undefined,
@@ -947,6 +951,8 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
           tutorMode,
           tutorLevel,
           learningLevel,
+          kindergartenMode,
+          kindergartenStage,
           mathMode,
           biologyMode,
           physicsMode,
@@ -997,7 +1003,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
                 physicsField: isPhysicsFieldMode(physicsMode) ? true : undefined,
                 chemistryMolecule: isChemistryMoleculeMode(chemistryMode) ? true : undefined,
                 flashcards: tutorMode === 'cards' ? true : undefined,
-                quiz: tutorMode === 'test' ? true : undefined,
+                quiz: tutorMode === 'test' || kindergartenMode === 'quiz' ? true : undefined,
                 tutorHint: tutorMode === 'hint' ? true : undefined,
                 tutorCoach: tutorMode === 'no_answer' ? true : undefined,
                 tutorLesson: tutorMode === 'teach' ? true : undefined,
@@ -1347,6 +1353,8 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
               payload.tutorMode,
               payload.tutorLevel,
               payload.learningLevel,
+              payload.kindergartenMode,
+              payload.kindergartenStage,
               payload.mathMode,
               payload.biologyMode,
               payload.physicsMode,
@@ -1515,6 +1523,18 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
           delete lastLearningLevelByConversationRef.current[realId];
         }
 
+        if (payload.kindergartenMode) {
+          lastKindergartenModeByConversationRef.current[realId] = payload.kindergartenMode;
+        } else {
+          delete lastKindergartenModeByConversationRef.current[realId];
+        }
+
+        if (payload.kindergartenStage) {
+          lastKindergartenStageByConversationRef.current[realId] = payload.kindergartenStage;
+        } else {
+          delete lastKindergartenStageByConversationRef.current[realId];
+        }
+
         if (payload.mathMode) {
           lastMathModeByConversationRef.current[realId] = payload.mathMode;
         } else {
@@ -1659,6 +1679,8 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
             payload.tutorMode,
             payload.tutorLevel,
             payload.learningLevel,
+            payload.kindergartenMode,
+            payload.kindergartenStage,
             payload.mathMode,
             // When presentation mode is on, suppress lab generate modes so the
             // Edge Function produces slide JSON instead of subject diagrams.
@@ -1734,6 +1756,8 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
             lastTutorModeByConversationRef.current[conversationId],
             lastTutorLevelByConversationRef.current[conversationId],
             lastLearningLevelByConversationRef.current[conversationId],
+            lastKindergartenModeByConversationRef.current[conversationId],
+            lastKindergartenStageByConversationRef.current[conversationId],
             lastMathModeByConversationRef.current[conversationId],
             lastBiologyModeByConversationRef.current[conversationId],
             lastPhysicsModeByConversationRef.current[conversationId],
@@ -1820,6 +1844,8 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
               lastTutorModeByConversationRef.current[conversationId],
               lastTutorLevelByConversationRef.current[conversationId],
               lastLearningLevelByConversationRef.current[conversationId],
+              lastKindergartenModeByConversationRef.current[conversationId],
+              lastKindergartenStageByConversationRef.current[conversationId],
               lastMathModeByConversationRef.current[conversationId],
               lastBiologyModeByConversationRef.current[conversationId],
               lastPhysicsModeByConversationRef.current[conversationId],

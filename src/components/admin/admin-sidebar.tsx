@@ -2,6 +2,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { usePathname, router } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 
+import { BrandLogo } from '@/components/brand-logo';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -73,9 +74,7 @@ export function AdminSidebar({ onNavigate }: AdminSidebarProps) {
       ]}>
       {/* Brand */}
       <View style={[styles.brand, { borderBottomColor: theme.headerBorder }]}>
-        <View style={[styles.monogram, { backgroundColor: theme.accent }]}>
-          <ThemedText style={styles.monogramText}>S</ThemedText>
-        </View>
+        <BrandLogo size={30} rounded={8} />
         <View style={styles.brandText}>
           <ThemedText style={styles.brandName}>Sheyon Ai</ThemedText>
           <ThemedText style={styles.brandSub} themeColor="textSecondary">
@@ -160,19 +159,6 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  monogram: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  monogramText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#fff',
-    letterSpacing: -0.5,
   },
   brandText: {
     gap: 1,
