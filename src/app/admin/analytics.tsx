@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -10,6 +9,8 @@ import {
 } from 'react-native';
 import { format } from 'date-fns';
 
+import { AdminHeaderAction, AdminHeaderActions } from '@/components/admin/admin-header-action';
+import { AdminListBody } from '@/components/admin/admin-list-body';
 import { AdminPage } from '@/components/admin/admin-page';
 import { StatsCard } from '@/components/admin/stats-card';
 import {
@@ -18,7 +19,7 @@ import {
   ChartCard,
 } from '@/components/admin/charts';
 import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
+import { useAdminTheme as useTheme } from '@/hooks/use-admin-theme';
 import { downloadCsv } from '@/lib/admin-csv';
 import { supabase } from '@/lib/supabase';
 
@@ -101,7 +102,7 @@ function SegmentControl({
             segStyles.seg,
             selected === v && {
               backgroundColor: theme.composerBackground,
-              ...Platform.select({ web: { boxShadow: '0 1px 3px rgba(0,0,0,0.10)' } }),
+              ...Platform.select({ web: { boxShadow: theme.cardShadow } }),
             },
           ]}>
           <ThemedText
@@ -196,16 +197,30 @@ export default function AdminAnalyticsScreen() {
     {
       label: '7-day avg',
       data: rollingData,
-      color: '#D97706',
+      color: theme.warning,
     },
   ];
 
-  const rangeControl = (
-    <SegmentControl options={RANGES} selected={range} onSelect={setRange} />
-  );
-
   return (
-    <AdminPage title="Analytics" subtitle="Usage and engagement" actions={rangeControl}>
+    <AdminPage
+      title="Analytics"
+      subtitle="Usage and engagement"
+      actions={
+        <AdminHeaderActions>
+          <AdminHeaderAction
+            label="Refresh"
+            onPress={() => void load(range, true)}
+            symbol={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
+          />
+          <AdminHeaderAction
+            label="Export CSV"
+            onPress={() => void handleExport()}
+            symbol={{ ios: 'arrow.down.circle', android: 'download', web: 'download' }}
+          />
+          <SegmentControl options={RANGES} selected={range} onSelect={setRange} />
+        </AdminHeaderActions>
+      }>
+      <AdminListBody>
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.content}
@@ -269,23 +284,7 @@ export default function AdminAnalyticsScreen() {
             {/* Bar chart: daily messages */}
             <ChartCard
               title={`Daily messages — last ${range} days`}
-              subtitle={`${data?.totalMessages.toLocaleString() ?? 0} total`}
-              actions={
-                <Pressable
-                  onPress={handleExport}
-                  style={({ pressed }) => [
-                    styles.exportBtn,
-                    {
-                      borderColor: theme.headerBorder,
-                      backgroundColor: theme.composerBackground,
-                    },
-                    pressed && { opacity: 0.7 },
-                  ]}>
-                  <ThemedText style={[styles.exportText, { color: theme.textSecondary }]}>
-                    Export CSV
-                  </ThemedText>
-                </Pressable>
-              }>
+              subtitle={`${data?.totalMessages.toLocaleString() ?? 0} total`}>
               <AdminBarChart
                 labels={barLabels}
                 datasets={barDatasets}
@@ -308,6 +307,7 @@ export default function AdminAnalyticsScreen() {
           </>
         )}
       </ScrollView>
+      </AdminListBody>
     </AdminPage>
   );
 }
@@ -345,17 +345,6 @@ const styles = StyleSheet.create({
   },
   peakValue: {
     fontSize: 13,
-    fontWeight: '500',
-  },
-  exportBtn: {
-    borderRadius: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    ...Platform.select({ web: { cursor: 'pointer' } }),
-  },
-  exportText: {
-    fontSize: 12,
     fontWeight: '500',
   },
   center: {

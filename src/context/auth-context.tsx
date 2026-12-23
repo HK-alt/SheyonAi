@@ -218,25 +218,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
 
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (devBypassActive) {
-        setIsLoading(false);
-        return;
-      }
-      if (hasRealSupabaseSession(data.session)) {
-        const { role, isDisabled } = await fetchUserStatus(data.session.user.id);
-        if (isDisabled) {
-          // Account has been disabled — sign out immediately
-          await supabase.auth.signOut();
-          setIsLoading(false);
+    const SESSION_BOOT_MS = 8_000;
+    let settled = false;
+    const finishLoading = () => {
+      if (settled) return;
+      settled = true;
+      setIsLoading(false);
+    };
+    const bootTimeout = setTimeout(() => {
+      console.warn('[auth] getSession timed out; continuing without session');
+      finishLoading();
+    }, SESSION_BOOT_MS);
+
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (devBypassActive) {
           return;
         }
-        setSession(data.session);
-        previousUserIdRef.current = data.session.user.id;
-        setUserRole(role);
-      }
-      setIsLoading(false);
-    });
+        if (hasRealSupabaseSession(data.session)) {
+          const { role, isDisabled } = await fetchUserStatus(data.session.user.id);
+          if (isDisabled) {
+            // Account has been disabled — sign out immediately
+            await supabase.auth.signOut();
+            return;
+          }
+          setSession(data.session);
+          previousUserIdRef.current = data.session.user.id;
+          setUserRole(role);
+        }
+      })
+      .catch((error) => {
+        console.warn('[auth] getSession failed', error);
+      })
+      .finally(() => {
+        clearTimeout(bootTimeout);
+        finishLoading();
+      });
 
     const {
       data: { subscription },

@@ -20,7 +20,9 @@ import {
   type DoughnutDataset,
 } from '@/components/admin/charts';
 import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
+import { useAdminTheme as useTheme } from '@/hooks/use-admin-theme';
+import { formatCents } from '@/lib/admin-notify';
+import { estimateCostUsd } from '@/lib/admin-token-pricing';
 import { supabase } from '@/lib/supabase';
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -35,6 +37,11 @@ interface DashStats {
   studentCount: number;
   messagesToday: number;
   recentDays: { day: string; total: number }[];
+  salesCents: number;
+  netCents: number;
+  activeSubs: number;
+  creditsOutstanding: number;
+  aiCostUsd: number;
 }
 
 type ActivityEvent = {
@@ -50,7 +57,7 @@ async function fetchStats(): Promise<DashStats> {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const [rolesRes, convsRes, msgsRes, docsRes, todayMsgsRes, recentRes] =
+  const [rolesRes, convsRes, msgsRes, docsRes, todayMsgsRes, recentRes, revRes, usageRes] =
     await Promise.all([
       supabase.from('user_roles').select('role'),
       supabase.from('conversations').select('id', { count: 'estimated', head: true }),
@@ -61,12 +68,34 @@ async function fetchStats(): Promise<DashStats> {
         .select('id', { count: 'exact', head: true })
         .gte('created_at', today.toISOString()),
       supabase.rpc('admin_message_counts', { days_back: 14 }),
+      supabase.rpc('admin_revenue_summary', { p_days_back: 30 }),
+      supabase.rpc('admin_usage_summary', { days_back: 30 }),
     ]);
 
   const roles = rolesRes.data ?? [];
   const adminCount = roles.filter((r) => r.role === 'admin').length;
   const teacherCount = roles.filter((r) => r.role === 'teacher').length;
   const studentCount = roles.filter((r) => r.role === 'student').length;
+  const rev = (revRes.data ?? {}) as {
+    sales_cents?: number;
+    net_cents?: number;
+    active_subscriptions?: number;
+    credits_outstanding?: number;
+  };
+  const byModel =
+    ((usageRes.data as {
+      by_model?: {
+        model: string;
+        prompt_tokens: number;
+        completion_tokens: number;
+        calls?: number;
+      }[];
+    }) ?? {}).by_model ?? [];
+  const aiCostUsd = byModel.reduce(
+    (acc, row) =>
+      acc + estimateCostUsd(row.model, row.prompt_tokens, row.completion_tokens, row.calls ?? 0),
+    0,
+  );
 
   return {
     totalUsers: roles.length,
@@ -81,6 +110,11 @@ async function fetchStats(): Promise<DashStats> {
       day: r.day as string,
       total: Number(r.total),
     })),
+    salesCents: Number(rev.sales_cents ?? 0),
+    netCents: Number(rev.net_cents ?? 0) - Math.round(aiCostUsd * 100),
+    activeSubs: Number(rev.active_subscriptions ?? 0),
+    creditsOutstanding: Number(rev.credits_outstanding ?? 0),
+    aiCostUsd,
   };
 }
 
@@ -92,10 +126,13 @@ function activityIcon(eventType: string): object {
   return { ios: 'person.badge.plus', android: 'person_add', web: 'person_add' };
 }
 
-function activityColor(eventType: string): string {
-  if (eventType === 'message') return '#2563EB';
-  if (eventType === 'upload') return '#D97706';
-  return '#16A34A';
+function activityColor(
+  eventType: string,
+  theme: { activityMessage: string; activityUpload: string; activitySignup: string },
+): string {
+  if (eventType === 'message') return theme.activityMessage;
+  if (eventType === 'upload') return theme.activityUpload;
+  return theme.activitySignup;
 }
 
 function ActivityFeed({ events }: { events: ActivityEvent[] }) {
@@ -119,7 +156,7 @@ function ActivityFeed({ events }: { events: ActivityEvent[] }) {
             : mins < 1440
             ? `${Math.floor(mins / 60)}h ago`
             : when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-        const color = activityColor(ev.event_type);
+        const color = activityColor(ev.event_type, theme);
         return (
           <View
             key={i}
@@ -249,7 +286,10 @@ export default function AdminDashboard() {
   const totalUsersStr = stats ? String(stats.totalUsers) : '';
 
   return (
-    <AdminPage title="Overview" subtitle="Platform health at a glance">
+    <AdminPage
+      title="Overview"
+      subtitle="Platform health, revenue, and recent activity"
+      hideTitle>
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.content}
@@ -265,40 +305,59 @@ export default function AdminDashboard() {
           </View>
         ) : (
           <>
-            {/* KPI cards */}
-            <SectionLabel>USERS</SectionLabel>
-            <View style={[styles.row, isWide && styles.rowWide]}>
+            <SectionLabel>KEY METRICS</SectionLabel>
+            <View style={[styles.kpiGrid, isWide && styles.kpiGridWide]}>
               <StatsCard
+                delayMs={0}
+                accent={theme.accent}
                 symbol={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
                 label="Total Users"
                 value={stats?.totalUsers ?? 0}
                 sub={`${stats?.adminCount ?? 0} admin · ${stats?.teacherCount ?? 0} teacher · ${stats?.studentCount ?? 0} student`}
               />
               <StatsCard
+                delayMs={40}
+                accent="#0EA5E9"
                 symbol={{ ios: 'bubble.left.fill', android: 'chat', web: 'chat' }}
                 label="Conversations"
                 value={stats?.totalConversations ?? 0}
               />
-            </View>
-
-            <SectionLabel>ACTIVITY</SectionLabel>
-            <View style={[styles.row, isWide && styles.rowWide]}>
               <StatsCard
+                delayMs={80}
+                accent="#059669"
+                symbol={{ ios: 'creditcard.fill', android: 'payments', web: 'payments' }}
+                label="Sales · 30d"
+                value={formatCents(stats?.salesCents ?? 0)}
+                sub={`${stats?.activeSubs ?? 0} active subscriptions`}
+              />
+              <StatsCard
+                delayMs={120}
+                accent={theme.warning}
+                symbol={{ ios: 'chart.line.uptrend.xyaxis', android: 'trending_up', web: 'trending_up' }}
+                label="Net profit · 30d"
+                value={formatCents(stats?.netCents ?? 0)}
+                sub={`AI cost ${formatCents(Math.round((stats?.aiCostUsd ?? 0) * 100))} · ${stats?.creditsOutstanding ?? 0} credits out`}
+                positive={(stats?.netCents ?? 0) >= 0}
+              />
+              <StatsCard
+                delayMs={160}
+                accent="#6366F1"
                 symbol={{ ios: 'text.bubble.fill', android: 'message', web: 'message' }}
-                label="Total Messages"
+                label="Messages"
                 value={stats?.totalMessages ?? 0}
                 sub={`${stats?.messagesToday ?? 0} today`}
                 positive={(stats?.messagesToday ?? 0) > 0}
               />
               <StatsCard
+                delayMs={200}
+                accent="#14B8A6"
                 symbol={{ ios: 'doc.fill', android: 'description', web: 'description' }}
                 label="Documents"
                 value={stats?.totalDocuments ?? 0}
               />
             </View>
 
-            {/* Charts: Line + Doughnut side by side on wide */}
-            <SectionLabel>CHARTS</SectionLabel>
+            <SectionLabel>INSIGHTS</SectionLabel>
             <View style={[styles.row, isWide && styles.rowWide]}>
               <View style={styles.chartCell}>
                 <ChartCard title="Message activity" subtitle="Last 14 days">
@@ -324,14 +383,14 @@ export default function AdminDashboard() {
               </View>
             </View>
 
-            {/* Activity feed */}
             <SectionLabel>RECENT ACTIVITY</SectionLabel>
             <View
               style={[
                 styles.card,
                 {
-                  backgroundColor: theme.composerBackground,
-                  borderColor: theme.headerBorder,
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                  ...Platform.select({ web: { boxShadow: theme.cardShadow } }),
                 },
               ]}>
               <ActivityFeed events={activity} />
@@ -345,37 +404,47 @@ export default function AdminDashboard() {
 
 const styles = StyleSheet.create({
   content: {
-    padding: 20,
-    gap: 10,
-    maxWidth: 1100,
+    padding: 24,
+    gap: 12,
+    maxWidth: 1200,
     width: '100%',
     alignSelf: 'center',
-    paddingBottom: 48,
+    paddingBottom: 56,
+    ...Platform.select({
+      web: { paddingHorizontal: 28 },
+    }),
   },
   sectionLabel: {
     fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.8,
-    marginTop: 6,
+    letterSpacing: 1,
+    marginTop: 8,
     marginBottom: 2,
+  },
+  kpiGrid: {
+    flexDirection: 'column',
+    gap: 12,
+  },
+  kpiGridWide: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
   },
   row: {
     flexDirection: 'column',
-    gap: 10,
+    gap: 12,
   },
   rowWide: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'stretch',
   },
   chartCell: {
     flex: 1,
     minWidth: 0,
   },
   card: {
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 16,
-    ...Platform.select({ web: { boxShadow: '0 1px 4px rgba(0,0,0,0.05)' } }),
   },
   emptyText: {
     fontSize: 13,

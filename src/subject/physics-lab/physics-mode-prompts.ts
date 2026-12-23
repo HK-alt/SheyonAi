@@ -3,9 +3,8 @@ import type { SubjectPrompts } from '@/subject/subjects/types';
 import { SCIENCE_GRAPH_JSON_CONTRACT } from '@/subject/science-graph/graph-prompt';
 import {
   PHYSICS_DIAGRAM_ADDENDUM,
-  SUBJECT_DIAGRAM_ACCURACY_RULES,
-  SUBJECT_DIAGRAM_DESIGN_SYSTEM,
-  SUBJECT_DIAGRAM_HTML_CONTRACT,
+  SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES,
+  SUBJECT_DIAGRAM_IMAGE_CONTRACT,
 } from '@/subject/diagram-prompt';
 
 /**
@@ -18,17 +17,13 @@ Prefer projectile x–t / y–t, v–t, I–V curves, or energy vs time. Use SI 
 Always include annotations + insights. If unclear, use multiLine for projectile x–t and y–t (≥48 points each) or a quadratic/sine model with a slider.
 NEVER use modelId, sceneId, or moleculeId in Graph mode — always use chartType.
 ` + SCIENCE_GRAPH_JSON_CONTRACT,
-  diagram: `The user selected Diagram mode. GENERATE a publication-quality physics diagram now. Do not embed or link PhET or external libraries.
+  diagram: `The user selected Diagram mode. The server will turn your brief into a PNG physics teaching diagram.
 ` +
-    SUBJECT_DIAGRAM_HTML_CONTRACT +
+    SUBJECT_DIAGRAM_IMAGE_CONTRACT +
     `
 
 ` +
-    SUBJECT_DIAGRAM_DESIGN_SYSTEM +
-    `
-
-` +
-    SUBJECT_DIAGRAM_ACCURACY_RULES +
+    SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES +
     `
 
 ` +

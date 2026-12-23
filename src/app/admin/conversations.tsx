@@ -7,14 +7,21 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 
+import { AdminEmptyState } from '@/components/admin/admin-empty-state';
+import { AdminFilterChip } from '@/components/admin/admin-filter-chip';
+import { AdminHeaderAction, AdminHeaderActions } from '@/components/admin/admin-header-action';
+import { AdminListBody } from '@/components/admin/admin-list-body';
 import { AdminPage } from '@/components/admin/admin-page';
+import { AdminPager } from '@/components/admin/admin-pager';
+import { AdminSearchBar } from '@/components/admin/admin-search-bar';
+import { AdminSkeletonRow } from '@/components/admin/admin-skeleton';
+import { StatsCard } from '@/components/admin/stats-card';
 import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
+import { useAdminTheme as useTheme } from '@/hooks/use-admin-theme';
 import { supabase } from '@/lib/supabase';
 
 // ---- Types ---------------------------------------------------------------
@@ -25,8 +32,11 @@ type ConvRow = {
   user_email: string;
   user_id: string;
   message_count: number;
+  hidden_at: string | null;
+  moderation_note: string | null;
   updated_at: string;
   created_at: string;
+  total_count: number;
 };
 
 type MessageRow = {
@@ -38,14 +48,30 @@ type MessageRow = {
 
 // ---- Data loading --------------------------------------------------------
 
-async function loadConversations(search: string | null): Promise<ConvRow[]> {
+const PAGE_SIZE = 50;
+
+async function loadConversations(
+  search: string | null,
+  offset: number,
+  hiddenOnly: boolean | null,
+): Promise<ConvRow[]> {
   const { data, error } = await supabase.rpc('admin_list_conversations', {
-    p_limit: 100,
-    p_offset: 0,
+    p_limit: PAGE_SIZE,
+    p_offset: offset,
     p_search: search ?? null,
+    p_hidden_only: hiddenOnly,
   });
   if (error) throw error;
   return (data ?? []) as ConvRow[];
+}
+
+async function moderateConversation(id: string, action: 'hide' | 'unhide' | 'delete', note?: string) {
+  const { error } = await supabase.rpc('admin_moderate_conversation', {
+    p_conversation_id: id,
+    p_action: action,
+    p_note: note ?? null,
+  });
+  if (error) throw error;
 }
 
 async function loadMessages(conversationId: string): Promise<MessageRow[]> {
@@ -61,13 +87,16 @@ async function loadMessages(conversationId: string): Promise<MessageRow[]> {
 function ThreadModal({
   conv,
   onClose,
+  onModerated,
 }: {
   conv: ConvRow;
   onClose: () => void;
+  onModerated: () => void;
 }) {
   const theme = useTheme();
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     loadMessages(conv.id)
@@ -75,6 +104,19 @@ function ThreadModal({
       .catch(() => setMessages([]))
       .finally(() => setLoading(false));
   }, [conv.id]);
+
+  async function moderate(action: 'hide' | 'unhide' | 'delete') {
+    setBusy(true);
+    try {
+      await moderateConversation(conv.id, action);
+      onModerated();
+      onClose();
+    } catch (e: unknown) {
+      if (Platform.OS === 'web') alert(e instanceof Error ? e.message : 'Moderation failed');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -151,6 +193,26 @@ function ThreadModal({
             )}
           </ScrollView>
         )}
+        <View style={[modalStyles.footer, { borderTopColor: theme.headerBorder }]}>
+          {busy ? (
+            <ActivityIndicator />
+          ) : (
+            <>
+              <Pressable
+                onPress={() => void moderate(conv.hidden_at ? 'unhide' : 'hide')}
+                style={[modalStyles.modBtn, { borderColor: theme.headerBorder }]}>
+                <ThemedText style={modalStyles.modText}>
+                  {conv.hidden_at ? 'Unhide' : 'Hide from user'}
+                </ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={() => void moderate('delete')}
+                style={[modalStyles.modBtn, { borderColor: theme.badges.danger.border }]}>
+                <ThemedText style={[modalStyles.modText, { color: theme.danger }]}>Delete</ThemedText>
+              </Pressable>
+            </>
+          )}
+        </View>
       </View>
     </Modal>
   );
@@ -173,6 +235,20 @@ const modalStyles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { padding: 16, gap: 10, paddingBottom: 40 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  footer: {
+    flexDirection: 'row',
+    gap: 8,
+    padding: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  modBtn: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    ...Platform.select({ web: { cursor: 'pointer' } }),
+  },
+  modText: { fontSize: 13, fontWeight: '600' },
 });
 
 const bubbleStyles = StyleSheet.create({
@@ -190,7 +266,7 @@ const bubbleStyles = StyleSheet.create({
 
 // ---- Conversation row ----------------------------------------------------
 
-function ConvRow({
+function ConvRowItem({
   conv,
   onPress,
 }: {
@@ -225,6 +301,7 @@ function ConvRow({
         </ThemedText>
         <ThemedText style={rowStyles.email} themeColor="textSecondary" numberOfLines={1}>
           {conv.user_email}
+          {conv.hidden_at ? ' · hidden' : ''}
         </ThemedText>
       </View>
       <View style={rowStyles.meta}>
@@ -272,28 +349,45 @@ const rowStyles = StyleSheet.create({
 
 // ---- Main screen ---------------------------------------------------------
 
+const HIDDEN_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'visible', label: 'Visible' },
+  { id: 'hidden', label: 'Hidden' },
+] as const;
+
 export default function AdminConversationsScreen() {
   const theme = useTheme();
   const [convs, setConvs] = useState<ConvRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [hiddenFilter, setHiddenFilter] = useState<'all' | 'visible' | 'hidden'>('all');
   const [selected, setSelected] = useState<ConvRow | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const load = useCallback(async (q: string) => {
-    setLoading(true);
-    try {
-      const data = await loadConversations(q.trim() || null);
-      setConvs(data);
-    } catch (e: any) {
-      console.error('Conversations load error:', e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const hiddenOnly =
+    hiddenFilter === 'hidden' ? true : hiddenFilter === 'visible' ? false : null;
+
+  const load = useCallback(
+    async (q: string, nextOffset = 0, append = false) => {
+      setLoading(true);
+      try {
+        const data = await loadConversations(q.trim() || null, nextOffset, hiddenOnly);
+        setTotal(data[0]?.total_count ?? 0);
+        setOffset(nextOffset);
+        setConvs((prev) => (append ? [...prev, ...data] : data));
+      } catch (e: any) {
+        console.error('Conversations load error:', e);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [hiddenOnly],
+  );
 
   useEffect(() => {
-    load('');
+    void load('');
   }, [load]);
 
   function handleSearchChange(text: string) {
@@ -302,98 +396,180 @@ export default function AdminConversationsScreen() {
     debounceRef.current = setTimeout(() => load(text), 400);
   }
 
+  function setFilterAndReset(filter: 'all' | 'visible' | 'hidden') {
+    setHiddenFilter(filter);
+    setOffset(0);
+  }
+
+  const visibleCount = convs.filter((c) => !c.hidden_at).length;
+  const hiddenCount = convs.filter((c) => !!c.hidden_at).length;
+
+  const pageStart = total === 0 ? 0 : offset + 1;
+  const pageEnd = Math.min(offset + convs.length, total);
+
   return (
     <AdminPage
       title="Conversations"
-      subtitle={loading ? undefined : `${convs.length} found`}>
-      <View style={styles.body}>
-        {/* Search bar */}
-        <View
-          style={[
-            styles.searchBar,
-            { borderColor: theme.composerBorder, backgroundColor: theme.composerBackground },
-          ]}>
-          <SymbolView
-            name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
-            size={14}
-            tintColor={theme.textSecondary}
+      subtitle={
+        loading
+          ? 'Review and moderate user conversations'
+          : `${total} conversation${total !== 1 ? 's' : ''} · showing ${pageStart}–${pageEnd}`
+      }
+      actions={
+        <AdminHeaderActions>
+          <AdminHeaderAction
+            label="Refresh"
+            onPress={() => void load(search)}
+            symbol={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
           />
-          <TextInput
-            style={[styles.searchInput, { color: theme.text }]}
-            placeholder="Search by title or email…"
-            placeholderTextColor={theme.textSecondary}
+        </AdminHeaderActions>
+      }>
+      <AdminListBody>
+        <View style={styles.stack}>
+          {/* KPI strip */}
+          <View style={styles.kpiGrid}>
+            <StatsCard
+              label="Total"
+              value={total}
+              sub="Matching filters"
+              accent={theme.accent}
+              symbol={{ ios: 'bubble.left.and.bubble.right.fill', android: 'forum', web: 'forum' }}
+              delayMs={0}
+            />
+            <StatsCard
+              label="Visible"
+              value={visibleCount}
+              sub="On this page"
+              accent={theme.success}
+              symbol={{ ios: 'eye.fill', android: 'visibility', web: 'visibility' }}
+              delayMs={40}
+            />
+            <StatsCard
+              label="Hidden"
+              value={hiddenCount}
+              sub="On this page"
+              accent={theme.warning}
+              positive={hiddenCount > 0 ? false : undefined}
+              symbol={{ ios: 'eye.slash.fill', android: 'visibility_off', web: 'visibility_off' }}
+              delayMs={80}
+            />
+            <StatsCard
+              label="Loaded"
+              value={convs.length}
+              sub="In view"
+              accent={theme.sidebarAccent}
+              symbol={{ ios: 'list.bullet', android: 'list_alt', web: 'list_alt' }}
+              delayMs={120}
+            />
+          </View>
+
+          <AdminSearchBar
             value={search}
             onChangeText={handleSearchChange}
-            autoCapitalize="none"
+            placeholder="Search by title or email…"
           />
-          {search.length > 0 && (
-            <Pressable onPress={() => { setSearch(''); load(''); }} hitSlop={8}>
-              <SymbolView
-                name={{ ios: 'xmark.circle.fill', android: 'cancel', web: 'cancel' }}
-                size={14}
-                tintColor={theme.textSecondary}
-              />
-            </Pressable>
-          )}
-        </View>
 
-        {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator />
+          <View style={styles.filters}>
+            {HIDDEN_FILTERS.map((item) => (
+              <AdminFilterChip
+                key={item.id}
+                label={item.label}
+                active={hiddenFilter === item.id}
+                count={
+                  item.id === 'all'
+                    ? total
+                    : item.id === 'visible'
+                      ? visibleCount
+                      : hiddenCount
+                }
+                onPress={() => setFilterAndReset(item.id)}
+              />
+            ))}
           </View>
-        ) : (
+
+          {!loading && (
+            <AdminPager
+              offset={offset}
+              pageSize={PAGE_SIZE}
+              totalCount={total}
+              itemCount={convs.length}
+              onPageChange={(next) => void load(search, next)}
+            />
+          )}
+
           <FlatList
-            data={convs}
+            data={loading && convs.length === 0 ? [] : convs}
             keyExtractor={(c) => c.id}
+            style={styles.list}
+            contentContainerStyle={styles.listContent}
             renderItem={({ item }) => (
-              <ConvRow conv={item} onPress={() => setSelected(item)} />
+              <ConvRowItem conv={item} onPress={() => setSelected(item)} />
             )}
-            onRefresh={() => load(search)}
+            onRefresh={() => void load(search)}
             refreshing={loading}
+            onEndReached={() => {
+              if (!loading && convs.length < total) {
+                void load(search, offset + PAGE_SIZE, true);
+              }
+            }}
             ListEmptyComponent={
-              <View style={styles.center}>
-                <ThemedText themeColor="textSecondary">No conversations found.</ThemedText>
-              </View>
+              loading ? (
+                <View style={styles.skeletonList}>
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <AdminSkeletonRow key={i} />
+                  ))}
+                </View>
+              ) : (
+                <AdminEmptyState
+                  symbol={{ ios: 'bubble.left', android: 'chat_bubble_outline', web: 'chat_bubble_outline' }}
+                  title="No conversations found"
+                  description={
+                    search.trim()
+                      ? `No conversations match "${search}". Try a different search term.`
+                      : 'Conversations will appear here once users start chatting.'
+                  }
+                />
+              )
             }
-            contentContainerStyle={{ flexGrow: 1 }}
           />
-        )}
-      </View>
+        </View>
+      </AdminListBody>
 
       {selected && (
-        <ThreadModal conv={selected} onClose={() => setSelected(null)} />
+        <ThreadModal
+          conv={selected}
+          onClose={() => setSelected(null)}
+          onModerated={() => void load(search)}
+        />
       )}
     </AdminPage>
   );
 }
 
 const styles = StyleSheet.create({
-  body: {
+  stack: {
     flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    maxWidth: 900,
-    width: '100%',
-    alignSelf: 'center',
+    minHeight: 0,
+    gap: 14,
   },
-  searchBar: {
+  kpiGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  filters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
     alignItems: 'center',
-    gap: 8,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 6,
-    marginBottom: 8,
   },
-  searchInput: {
+  list: {
     flex: 1,
-    fontSize: 14,
+    minHeight: 0,
   },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 48,
+  listContent: {
+    flexGrow: 1,
+    paddingBottom: 40,
   },
+  skeletonList: { flex: 1 },
 });

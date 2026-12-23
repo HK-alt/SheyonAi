@@ -1,3 +1,4 @@
+import { formatDistanceToNowStrict } from 'date-fns';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -8,6 +9,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -16,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandLogo } from '@/components/brand-logo';
 import { AssistantAvatar } from '@/components/chat/assistant-avatar';
+import { GoPremiumButton } from '@/components/go-premium-button';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useAuthContext } from '@/context/auth-context';
@@ -24,6 +27,9 @@ import { useSidebarOrg } from '@/hooks/use-sidebar-org';
 import { useTheme } from '@/hooks/use-theme';
 import { displayChatTitle } from '@/lib/chat-title';
 import type { Conversation } from '@/types/chat';
+
+type SortMode = 'recent' | 'alpha';
+type SheetMode = 'actions' | 'move' | 'rename' | null;
 
 export const SIDEBAR_WIDTH = Platform.OS === 'web' ? 280 : 288;
 export const SIDEBAR_COLLAPSED_WIDTH = 56;
@@ -35,6 +41,10 @@ type ConversationSidebarProps = {
   onRequestClose?: () => void;
   /** Fired after opening a chat (select or new) so Research can switch back to Chat. */
   onActivateConversation?: () => void;
+  /** Open the image Library (saved generations). */
+  onOpenLibrary?: () => void;
+  /** Highlight the Library nav item when that destination is active. */
+  libraryActive?: boolean;
 };
 
 type GroupedChats = {
@@ -86,12 +96,30 @@ function userInitial(label: string) {
   return (label[0] ?? 'U').toUpperCase();
 }
 
+function relativeUpdatedAt(updatedAt: number): string {
+  try {
+    return formatDistanceToNowStrict(updatedAt, { addSuffix: true });
+  } catch {
+    return '';
+  }
+}
+
+function sortAlpha(items: Conversation[]): Conversation[] {
+  return [...items].sort((a, b) =>
+    displayChatTitle(a.title).localeCompare(displayChatTitle(b.title), undefined, {
+      sensitivity: 'base',
+    }),
+  );
+}
+
 export function ConversationSidebar({
   variant,
   collapsed = false,
   onToggleCollapsed,
   onRequestClose,
   onActivateConversation,
+  onOpenLibrary,
+  libraryActive = false,
 }: ConversationSidebarProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -101,7 +129,9 @@ export function ConversationSidebar({
     activeConversationId,
     setActiveConversation,
     createConversation,
+    renameConversation,
     deleteConversation,
+    clearAllConversations,
     conversationsHasMore,
     loadingMoreConversations,
     loadMoreConversations,
@@ -111,12 +141,16 @@ export function ConversationSidebar({
   const org = useSidebarOrg(user?.id);
 
   const [query, setQuery] = useState('');
+  const [sortMode, setSortMode] = useState<SortMode>('recent');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [accountHovered, setAccountHovered] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [folderDraft, setFolderDraft] = useState('');
   const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null);
+  const [sheetMode, setSheetMode] = useState<SheetMode>(null);
+  const [sheetConversation, setSheetConversation] = useState<Conversation | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const isWeb = Platform.OS === 'web';
   const isPersistent = variant === 'persistent';
   const isOverlay = variant === 'overlay';
@@ -140,25 +174,38 @@ export function ConversationSidebar({
 
   const folderSections = useMemo(() => {
     return org.folders
-      .map((folder) => ({
-        folder,
-        items: filtered.filter((c) => org.folderByConversationId[c.id] === folder.id),
-      }))
+      .map((folder) => {
+        const items = filtered.filter((c) => org.folderByConversationId[c.id] === folder.id);
+        return {
+          folder,
+          items: sortMode === 'alpha' ? sortAlpha(items) : items,
+        };
+      })
       .filter((section) => section.items.length > 0 || !query.trim());
-  }, [org.folders, org.folderByConversationId, filtered, query]);
+  }, [org.folders, org.folderByConversationId, filtered, query, sortMode]);
 
   const unfiled = useMemo(() => {
     const pinned = new Set(org.pinnedIds);
-    return filtered.filter((c) => !pinned.has(c.id) && !org.folderByConversationId[c.id]);
-  }, [filtered, org.pinnedIds, org.folderByConversationId]);
+    const items = filtered.filter((c) => !pinned.has(c.id) && !org.folderByConversationId[c.id]);
+    return sortMode === 'alpha' ? sortAlpha(items) : items;
+  }, [filtered, org.pinnedIds, org.folderByConversationId, sortMode]);
 
-  const groups = useMemo(() => groupConversations(unfiled), [unfiled]);
+  const groups = useMemo(() => {
+    if (sortMode === 'alpha') {
+      return unfiled.length > 0 ? [{ label: 'A–Z', items: unfiled }] : [];
+    }
+    return groupConversations(unfiled);
+  }, [unfiled, sortMode]);
+
+  const chatCount = filtered.length;
 
   const listRows = useMemo<SidebarListRow[]>(() => {
     const rows: SidebarListRow[] = [];
-    if (pinnedConversations.length > 0) {
+    const pinnedItems =
+      sortMode === 'alpha' ? sortAlpha(pinnedConversations) : pinnedConversations;
+    if (pinnedItems.length > 0) {
       rows.push({ key: 'section-pinned', type: 'section', label: 'Pinned' });
-      for (const conversation of pinnedConversations) {
+      for (const conversation of pinnedItems) {
         rows.push({
           key: `conv-${conversation.id}`,
           type: 'conversation',
@@ -188,7 +235,7 @@ export function ConversationSidebar({
     }
     const empty =
       groups.length === 0 &&
-      pinnedConversations.length === 0 &&
+      pinnedItems.length === 0 &&
       folderSections.every((section) => section.items.length === 0);
     if (empty) {
       rows.push({ key: 'empty', type: 'empty', searching: Boolean(query.trim()) });
@@ -214,6 +261,7 @@ export function ConversationSidebar({
     groups,
     query,
     conversationsHasMore,
+    sortMode,
   ]);
 
   useEffect(() => {
@@ -287,6 +335,11 @@ export function ConversationSidebar({
     router.push('/settings');
   }
 
+  function handleOpenLibrary() {
+    onOpenLibrary?.();
+    closeIfOverlay();
+  }
+
   function confirmDelete(conversation: Conversation) {
     if (Platform.OS === 'web') {
       setPendingDelete(conversation);
@@ -331,47 +384,53 @@ export function ConversationSidebar({
     setFolderDraft('');
   }
 
-  function promptMoveToFolder(conversation: Conversation) {
-    const options = [
-      ...org.folders.map((folder) => ({
-        text: folder.name,
-        onPress: () => org.moveToFolder(conversation.id, folder.id),
-      })),
-      {
-        text: 'Remove from folder',
-        onPress: () => org.moveToFolder(conversation.id, null),
-      },
-      { text: 'Cancel', style: 'cancel' as const },
-    ];
-
-    if (org.folders.length === 0) {
-      Alert.alert('No folders yet', 'Create a folder first, then move chats into it.', [
-        { text: 'OK' },
-      ]);
-      return;
-    }
-
-    Alert.alert('Move to folder', displayChatTitle(conversation.title), options);
+  function closeSheet() {
+    setSheetMode(null);
+    setSheetConversation(null);
+    setRenameDraft('');
   }
 
   function openChatActions(conversation: Conversation) {
-    const pinned = org.isPinned(conversation.id);
-    Alert.alert(displayChatTitle(conversation.title), undefined, [
-      {
-        text: pinned ? 'Unpin' : 'Pin chat',
-        onPress: () => org.togglePin(conversation.id),
-      },
-      {
-        text: 'Move to folder',
-        onPress: () => promptMoveToFolder(conversation),
-      },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => confirmDelete(conversation),
-      },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    setSheetConversation(conversation);
+    setRenameDraft(displayChatTitle(conversation.title));
+    setSheetMode('actions');
+  }
+
+  function openMoveSheet(conversation: Conversation) {
+    setSheetConversation(conversation);
+    setSheetMode('move');
+  }
+
+  function openRenameSheet(conversation: Conversation) {
+    setSheetConversation(conversation);
+    setRenameDraft(displayChatTitle(conversation.title));
+    setSheetMode('rename');
+  }
+
+  function submitRename() {
+    if (!sheetConversation) return;
+    const next = renameDraft.trim();
+    if (!next) return;
+    renameConversation(sheetConversation.id, next);
+    closeSheet();
+  }
+
+  function handleClearAll() {
+    Alert.alert(
+      'Clear all chats?',
+      'This permanently deletes every conversation in this account.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear all',
+          style: 'destructive',
+          onPress: () => {
+            clearAllConversations();
+            closeIfOverlay();
+          },
+        },
+      ],
+    );
   }
 
   function openFolderActions(folderId: string, folderName: string) {
@@ -424,7 +483,8 @@ export function ConversationSidebar({
           icon={
             <SymbolView
               name={{ ios: 'sidebar.left', android: 'menu', web: 'menu' }}
-              size={18}
+              size={22}
+              weight="semibold"
               tintColor={theme.text}
             />
           }
@@ -435,11 +495,30 @@ export function ConversationSidebar({
           icon={
             <SymbolView
               name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
-              size={17}
+              size={21}
+              weight="semibold"
               tintColor={theme.text}
             />
           }
         />
+        {onOpenLibrary ? (
+          <RailButton
+            label="Library"
+            onPress={handleOpenLibrary}
+            icon={
+              <SymbolView
+                name={{
+                  ios: libraryActive ? 'photo.on.rectangle.fill' : 'photo.on.rectangle',
+                  android: 'photo_library',
+                  web: 'photo_library',
+                }}
+                size={21}
+                weight="semibold"
+                tintColor={libraryActive ? theme.accent : theme.textSecondary}
+              />
+            }
+          />
+        ) : null}
         <View style={styles.flex} />
         <RailButton
           label="Settings"
@@ -461,6 +540,7 @@ export function ConversationSidebar({
     const pinned = org.isPinned(conversation.id);
     const showActions = Platform.OS !== 'web' || hoveredId === conversation.id || isActive;
     const isHot = hoveredId === conversation.id || isActive;
+    const when = relativeUpdatedAt(conversation.updatedAt);
 
     return (
       <View
@@ -472,15 +552,10 @@ export function ConversationSidebar({
           styles.item,
           isMobileChrome && styles.itemMobile,
           isHot && {
-            backgroundColor: isActive ? theme.drawerItemActive : theme.backgroundElement,
+            backgroundColor: isActive ? theme.accentMuted : theme.drawerItemActive,
           },
-          isActive &&
-            isMobileChrome && {
-              borderColor: theme.accentMuted,
-              backgroundColor: theme.accentMuted,
-            },
         ]}>
-        {isActive && isMobileChrome ? (
+        {isActive ? (
           <View style={[styles.activeBar, { backgroundColor: theme.accent }]} />
         ) : null}
         <Pressable
@@ -508,36 +583,31 @@ export function ConversationSidebar({
                 styles.itemTitle,
                 isMobileChrome && styles.itemTitleMobile,
                 isActive && styles.itemTitleActive,
-                isActive && isMobileChrome && { color: theme.accent },
+                isActive && { color: theme.accent },
               ]}>
               {displayChatTitle(conversation.title)}
             </ThemedText>
           </View>
+          {when ? (
+            <ThemedText themeColor="textSecondary" style={styles.itemMeta} numberOfLines={1}>
+              {when}
+            </ThemedText>
+          ) : null}
         </Pressable>
         {showActions ? (
           <Pressable
-            onPress={() =>
-              isWeb ? confirmDelete(conversation) : openChatActions(conversation)
-            }
+            onPress={() => openChatActions(conversation)}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel={
-              isWeb
-                ? `Delete ${displayChatTitle(conversation.title)}`
-                : `Actions for ${displayChatTitle(conversation.title)}`
-            }
+            accessibilityLabel={`Actions for ${displayChatTitle(conversation.title)}`}
             style={({ pressed }) => [
               styles.deleteHit,
               isMobileChrome && styles.deleteHitMobile,
               pressed && styles.pressed,
             ]}>
             <SymbolView
-              name={
-                isWeb
-                  ? { ios: 'trash', android: 'delete', web: 'delete' }
-                  : { ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }
-              }
-              size={isMobileChrome ? 16 : 14}
+              name={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
+              size={isMobileChrome ? 16 : 15}
               tintColor={theme.textSecondary}
             />
           </Pressable>
@@ -559,173 +629,254 @@ export function ConversationSidebar({
           paddingBottom: Math.max(insets.bottom, isMobileChrome ? 12 : 10),
         },
       ]}>
-      <View style={[styles.brandRow, isMobileChrome && styles.brandRowMobile]}>
-        <View style={styles.brandLeft}>
-          <AssistantAvatar size={isMobileChrome ? 28 : 24} />
-          <View style={styles.brandText}>
-            <ThemedText
-              type="smallBold"
-              style={[styles.brandName, isMobileChrome && styles.brandNameMobile]}>
-              Sheyon Ai
-            </ThemedText>
-            {isMobileChrome ? (
-              <ThemedText type="small" themeColor="textSecondary" style={styles.brandTagline}>
-                Conversations
+      <View
+        style={[
+          styles.heroBand,
+          isMobileChrome && styles.heroBandMobile,
+          { backgroundColor: theme.accentMuted, borderColor: theme.composerBorder },
+        ]}>
+        <View
+          pointerEvents="none"
+          style={[styles.heroOrb, { backgroundColor: theme.accent, opacity: 0.14 }]}
+        />
+        <View
+          pointerEvents="none"
+          style={[styles.heroOrbSmall, { borderColor: theme.accent }]}
+        />
+        <View style={[styles.brandRow, isMobileChrome && styles.brandRowMobile]}>
+          <View style={styles.brandLeft}>
+            <View
+              style={[
+                styles.logoFrame,
+                {
+                  backgroundColor: theme.composerBackground,
+                  borderColor: theme.composerBorder,
+                },
+              ]}>
+              <AssistantAvatar size={28} />
+            </View>
+            <View style={styles.brandText}>
+              <ThemedText style={[styles.brandKicker, { color: theme.accent }]}>
+                Studio
               </ThemedText>
-            ) : null}
-          </View>
-        </View>
-        {isPersistent ? (
-          <IconHit
-            label="Collapse sidebar"
-            onPress={onToggleCollapsed}
-            icon={
-              <SymbolView
-                name={{ ios: 'sidebar.left', android: 'menu_open', web: 'menu_open' }}
-                size={18}
-                tintColor={theme.textSecondary}
-              />
-            }
-          />
-        ) : (
-          <IconHit
-            label="Close menu"
-            onPress={onRequestClose}
-            icon={
-              <View style={[styles.closeChip, { backgroundColor: theme.backgroundElement }]}>
-                <SymbolView
-                  name={{ ios: 'xmark', android: 'close', web: 'close' }}
-                  size={13}
-                  weight="semibold"
-                  tintColor={theme.text}
-                />
+              <View style={styles.brandTitleRow}>
+                <ThemedText
+                  style={[styles.brandName, isMobileChrome && styles.brandNameMobile, { color: theme.text }]}>
+                  Sheyon
+                </ThemedText>
+                <View style={[styles.aiBadge, { backgroundColor: theme.text }]}>
+                  <ThemedText style={[styles.aiBadgeLabel, { color: theme.background }]}>
+                    Ai
+                  </ThemedText>
+                </View>
               </View>
-            }
-          />
-        )}
+            </View>
+          </View>
+          {isPersistent ? (
+            <IconHit
+              label="Collapse sidebar"
+              onPress={onToggleCollapsed}
+              icon={
+                <SymbolView
+                  name={{ ios: 'sidebar.left', android: 'menu_open', web: 'menu_open' }}
+                  size={22}
+                  weight="semibold"
+                  tintColor={theme.textSecondary}
+                />
+              }
+            />
+          ) : (
+            <IconHit
+              label="Close menu"
+              onPress={onRequestClose}
+              icon={
+                <View
+                  style={[
+                    styles.closeChip,
+                    {
+                      backgroundColor: theme.composerBackground,
+                      borderColor: theme.composerBorder,
+                    },
+                  ]}>
+                  <SymbolView
+                    name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                    size={18}
+                    weight="semibold"
+                    tintColor={theme.textSecondary}
+                  />
+                </View>
+              }
+            />
+          )}
+        </View>
       </View>
 
-      <Pressable
-        onPress={handleNewChat}
-        accessibilityRole="button"
-        accessibilityLabel="New chat"
-        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-          styles.newChat,
-          isMobileChrome && styles.newChatMobile,
-          isMobileChrome
-            ? {
-                backgroundColor: theme.accent,
-                borderColor: 'transparent',
-                opacity: pressed ? 0.88 : 1,
-              }
-            : {
-                backgroundColor:
-                  hovered || pressed ? theme.backgroundSelected : theme.backgroundElement,
-                borderColor: isWeb ? 'transparent' : theme.composerBorder,
-              },
-          !isMobileChrome && pressed && styles.pressed,
-        ]}>
-        <SymbolView
-          name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
-          size={16}
-          tintColor={isMobileChrome ? '#FFFFFF' : isWeb ? theme.accent : theme.text}
-        />
-        <ThemedText
-          type="small"
-          style={[
-            styles.newChatLabel,
-            isMobileChrome && styles.newChatLabelMobile,
-            isMobileChrome && { color: '#FFFFFF' },
-          ]}>
-          New chat
-        </ThemedText>
-      </Pressable>
-
-      <Pressable
-        onPress={() => {
-          if (creatingFolder) {
-            cancelFolderComposer();
-            return;
-          }
-          setRenamingFolderId(null);
-          setFolderDraft('');
-          setCreatingFolder(true);
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="New folder"
-        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-          styles.newFolder,
-          {
-            backgroundColor:
-              hovered || pressed ? theme.backgroundSelected : theme.backgroundElement,
-            borderColor: theme.composerBorder,
-          },
-          pressed && styles.pressed,
-        ]}>
-        <ThemedText type="small" style={[styles.newFolderPlus, { color: theme.accent }]}>
-          +
-        </ThemedText>
-        <ThemedText type="small" style={[styles.newFolderLabel, { color: theme.text }]}>
-          New folder
-        </ThemedText>
-      </Pressable>
-
-      {creatingFolder ? (
-        <View
-          style={[
-            styles.folderComposer,
+      <View style={styles.navSection}>
+        <Pressable
+          onPress={handleNewChat}
+          accessibilityRole="button"
+          accessibilityLabel="New chat"
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+            styles.newChat,
+            isMobileChrome && styles.newChatMobile,
             {
-              backgroundColor: theme.background,
-              borderColor: theme.accent,
+              backgroundColor: theme.text,
+              opacity: pressed ? 0.88 : hovered ? 0.94 : 1,
             },
           ]}>
-          <TextInput
-            value={folderDraft}
-            onChangeText={setFolderDraft}
-            placeholder={renamingFolderId ? 'Rename folder' : 'Folder name'}
-            placeholderTextColor={theme.textSecondary}
-            autoFocus
-            onSubmitEditing={submitFolder}
-            style={[styles.folderInput, { color: theme.text }]}
-          />
+          <View style={styles.newChatCopy}>
+            <ThemedText style={styles.newChatEyebrow}>Start</ThemedText>
+            <ThemedText style={styles.newChatLabel}>New conversation</ThemedText>
+          </View>
+          <View style={[styles.newChatGlyph, { backgroundColor: theme.accent }]}>
+            <SymbolView
+              name={{ ios: 'plus', android: 'add', web: 'add' }}
+              size={20}
+              weight="semibold"
+              tintColor="#FFFFFF"
+            />
+          </View>
+        </Pressable>
+
+        <View style={styles.tileRow}>
           <Pressable
-            onPress={cancelFolderComposer}
-            hitSlop={8}
+            onPress={() => {
+              if (creatingFolder) {
+                cancelFolderComposer();
+                return;
+              }
+              setRenamingFolderId(null);
+              setFolderDraft('');
+              setCreatingFolder(true);
+            }}
             accessibilityRole="button"
-            accessibilityLabel="Cancel folder"
-            style={({ pressed }) => [styles.folderCancel, pressed && styles.pressed]}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Cancel
-            </ThemedText>
-          </Pressable>
-          <Pressable
-            onPress={submitFolder}
-            disabled={!folderDraft.trim()}
-            style={({ pressed }) => [
-              styles.folderSave,
+            accessibilityLabel="New folder"
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              styles.navTile,
               {
-                backgroundColor: theme.accent,
-                opacity: !folderDraft.trim() ? 0.4 : pressed ? 0.85 : 1,
+                backgroundColor:
+                  hovered || pressed ? theme.drawerItemActive : theme.composerBackground,
+                borderColor: theme.composerBorder,
               },
             ]}>
-            <ThemedText type="small" style={styles.folderSaveLabel}>
-              {renamingFolderId ? 'Save' : 'Add'}
+            <View style={[styles.navTileIcon, { backgroundColor: theme.accentMuted }]}>
+              <SymbolView
+                name={{
+                  ios: 'folder.badge.plus',
+                  android: 'create_new_folder',
+                  web: 'create_new_folder',
+                }}
+                size={18}
+                tintColor={theme.accent}
+              />
+            </View>
+            <ThemedText style={[styles.navTileLabel, { color: theme.text }]}>Folder</ThemedText>
+            <ThemedText themeColor="textSecondary" style={styles.navTileHint}>
+              Organize
             </ThemedText>
           </Pressable>
+
+          {onOpenLibrary ? (
+            <Pressable
+              onPress={handleOpenLibrary}
+              accessibilityRole="button"
+              accessibilityLabel="Open image library"
+              accessibilityState={{ selected: libraryActive }}
+              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                styles.navTile,
+                {
+                  backgroundColor: libraryActive
+                    ? theme.accentMuted
+                    : hovered || pressed
+                      ? theme.drawerItemActive
+                      : theme.composerBackground,
+                  borderColor: libraryActive ? theme.accent : theme.composerBorder,
+                },
+              ]}>
+              <View
+                style={[
+                  styles.navTileIcon,
+                  {
+                    backgroundColor: libraryActive ? theme.composerBackground : theme.accentMuted,
+                  },
+                ]}>
+                <SymbolView
+                  name={{
+                    ios: libraryActive ? 'photo.on.rectangle.fill' : 'photo.on.rectangle',
+                    android: 'photo_library',
+                    web: 'photo_library',
+                  }}
+                  size={18}
+                  tintColor={theme.accent}
+                />
+              </View>
+              <ThemedText
+                style={[
+                  styles.navTileLabel,
+                  { color: libraryActive ? theme.accent : theme.text },
+                ]}>
+                Library
+              </ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.navTileHint}>
+                Images
+              </ThemedText>
+            </Pressable>
+          ) : (
+            <View style={styles.navTileSpacer} />
+          )}
         </View>
-      ) : null}
+
+        {creatingFolder ? (
+          <View
+            style={[
+              styles.folderComposer,
+              {
+                backgroundColor: theme.composerBackground,
+                borderColor: theme.accent,
+              },
+            ]}>
+            <TextInput
+              value={folderDraft}
+              onChangeText={setFolderDraft}
+              placeholder={renamingFolderId ? 'Rename folder' : 'Folder name'}
+              placeholderTextColor={theme.textSecondary}
+              autoFocus
+              onSubmitEditing={submitFolder}
+              style={[styles.folderInput, { color: theme.text }]}
+            />
+            <Pressable
+              onPress={cancelFolderComposer}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel folder"
+              style={({ pressed }) => [styles.folderCancel, pressed && styles.pressed]}>
+              <ThemedText type="small" themeColor="textSecondary">
+                Cancel
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              onPress={submitFolder}
+              disabled={!folderDraft.trim()}
+              style={({ pressed }) => [
+                styles.folderSave,
+                {
+                  backgroundColor: theme.accent,
+                  opacity: !folderDraft.trim() ? 0.4 : pressed ? 0.85 : 1,
+                },
+              ]}>
+              <ThemedText type="small" style={styles.folderSaveLabel}>
+                {renamingFolderId ? 'Save' : 'Add'}
+              </ThemedText>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
 
       <View
         style={[
           styles.searchWrap,
-          isMobileChrome && styles.searchWrapMobile,
           {
-            backgroundColor: isMobileChrome ? theme.background : theme.backgroundElement,
-            borderColor: isMobileChrome
-              ? theme.composerBorder
-              : isWeb
-                ? 'transparent'
-                : theme.composerBorder,
+            borderBottomColor: theme.composerBorder,
           },
         ]}>
         <SymbolView
@@ -736,7 +887,7 @@ export function ConversationSidebar({
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Search chats"
+          placeholder="Find a thread"
           placeholderTextColor={theme.textSecondary}
           autoCorrect={false}
           autoCapitalize="none"
@@ -758,6 +909,61 @@ export function ConversationSidebar({
         ) : null}
       </View>
 
+      <View style={styles.listToolbar}>
+        <View style={styles.listCountRow}>
+          <View style={[styles.listCountDash, { backgroundColor: theme.accent }]} />
+          <ThemedText style={[styles.listCount, { color: theme.text }]}>
+            {chatCount === 0 ? 'Inbox' : chatCount === 1 ? '1 thread' : `${chatCount} threads`}
+          </ThemedText>
+        </View>
+        <View
+          style={[
+            styles.sortGroup,
+            { backgroundColor: theme.backgroundElement, borderColor: theme.composerBorder },
+          ]}>
+          <Pressable
+            onPress={() => setSortMode('recent')}
+            accessibilityRole="button"
+            accessibilityState={{ selected: sortMode === 'recent' }}
+            accessibilityLabel="Sort by recent"
+            style={({ pressed }) => [
+              styles.sortChip,
+              sortMode === 'recent' && {
+                backgroundColor: theme.composerBackground,
+              },
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText
+              style={[
+                styles.sortChipLabel,
+                { color: sortMode === 'recent' ? theme.text : theme.textSecondary },
+              ]}>
+              Recent
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            onPress={() => setSortMode('alpha')}
+            accessibilityRole="button"
+            accessibilityState={{ selected: sortMode === 'alpha' }}
+            accessibilityLabel="Sort A to Z"
+            style={({ pressed }) => [
+              styles.sortChip,
+              sortMode === 'alpha' && {
+                backgroundColor: theme.composerBackground,
+              },
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText
+              style={[
+                styles.sortChipLabel,
+                { color: sortMode === 'alpha' ? theme.text : theme.textSecondary },
+              ]}>
+              A–Z
+            </ThemedText>
+          </Pressable>
+        </View>
+      </View>
+
       <FlatList
         style={styles.list}
         data={listRows}
@@ -773,12 +979,18 @@ export function ConversationSidebar({
           if (item.type === 'section') {
             return (
               <View style={[styles.group, isMobileChrome && styles.groupMobile]}>
-                <ThemedText
-                  type="small"
-                  themeColor="textSecondary"
-                  style={[styles.groupLabel, isMobileChrome && styles.groupLabelMobile]}>
-                  {item.label}
-                </ThemedText>
+                <View style={styles.groupLabelRow}>
+                  <View style={[styles.groupDash, { backgroundColor: theme.accent }]} />
+                  <ThemedText
+                    type="small"
+                    style={[
+                      styles.groupLabel,
+                      isMobileChrome && styles.groupLabelMobile,
+                      { color: theme.textSecondary },
+                    ]}>
+                    {item.label}
+                  </ThemedText>
+                </View>
               </View>
             );
           }
@@ -857,37 +1069,35 @@ export function ConversationSidebar({
         }}
       />
 
+      <GoPremiumButton variant="sidebar" />
+
       <Pressable
         onPress={handleSettings}
+        onLongPress={handleClearAll}
         accessibilityRole="button"
         accessibilityLabel="Open settings"
+        accessibilityHint="Long press to clear all chats"
         onPointerEnter={() => setAccountHovered(true)}
         onPointerLeave={() => setAccountHovered(false)}
         style={({ pressed }) => [
-          styles.accountRow,
-          isMobileChrome && styles.accountRowMobile,
+          styles.accountDock,
+          isMobileChrome && styles.accountDockMobile,
           {
-            borderTopColor: theme.headerBorder,
-            backgroundColor:
-              accountHovered || pressed
-                ? theme.drawerItemActive
-                : isMobileChrome
-                  ? theme.background
-                  : 'transparent',
-            borderColor: isMobileChrome ? theme.composerBorder : 'transparent',
+            backgroundColor: theme.composerBackground,
+            borderColor: theme.composerBorder,
+            opacity: accountHovered || pressed ? 0.94 : 1,
           },
-          pressed && styles.pressed,
         ]}>
         <View
           style={[
             styles.accountAvatar,
             isMobileChrome && styles.accountAvatarMobile,
-            { backgroundColor: theme.accentMuted },
+            { backgroundColor: theme.text },
           ]}>
           <ThemedText
             type="smallBold"
             style={{
-              color: theme.accent,
+              color: theme.composerBackground,
               fontSize: isMobileChrome ? 13 : 12,
               lineHeight: isMobileChrome ? 17 : 16,
             }}>
@@ -903,15 +1113,244 @@ export function ConversationSidebar({
             themeColor="textSecondary"
             numberOfLines={1}
             style={styles.accountSub}>
-            {accountSub}
+            {isMobileChrome ? 'Settings · hold to clear' : accountSub}
           </ThemedText>
         </View>
-        <SymbolView
-          name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
-          size={13}
-          tintColor={theme.textSecondary}
-        />
+        <View style={[styles.accountGear, { backgroundColor: theme.backgroundElement }]}>
+          <SymbolView
+            name={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
+            size={18}
+            tintColor={theme.textSecondary}
+          />
+        </View>
       </Pressable>
+
+      <Modal
+        visible={sheetMode !== null && sheetConversation !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeSheet}>
+        <View style={styles.sheetOverlay}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss"
+            onPress={closeSheet}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              styles.sheetCard,
+              {
+                backgroundColor: theme.composerBackground,
+                borderColor: theme.composerBorder,
+                paddingBottom: Math.max(insets.bottom, 16),
+              },
+            ]}>
+            <View style={[styles.sheetHandle, { backgroundColor: theme.backgroundSelected }]} />
+            <ThemedText style={styles.sheetTitle} numberOfLines={2}>
+              {sheetConversation
+                ? displayChatTitle(sheetConversation.title)
+                : 'Chat options'}
+            </ThemedText>
+
+            {sheetMode === 'actions' && sheetConversation ? (
+              <View style={styles.sheetActions}>
+                <Pressable
+                  onPress={() => {
+                    org.togglePin(sheetConversation.id);
+                    closeSheet();
+                  }}
+                  style={({ pressed }) => [
+                    styles.sheetAction,
+                    { backgroundColor: pressed ? theme.drawerItemActive : theme.backgroundElement },
+                  ]}>
+                  <SymbolView
+                    name={{
+                      ios: org.isPinned(sheetConversation.id) ? 'pin.slash' : 'pin',
+                      android: 'push_pin',
+                      web: 'push_pin',
+                    }}
+                    size={17}
+                    tintColor={theme.text}
+                  />
+                  <ThemedText style={styles.sheetActionLabel}>
+                    {org.isPinned(sheetConversation.id) ? 'Unpin chat' : 'Pin chat'}
+                  </ThemedText>
+                </Pressable>
+                <Pressable
+                  onPress={() => openRenameSheet(sheetConversation)}
+                  style={({ pressed }) => [
+                    styles.sheetAction,
+                    { backgroundColor: pressed ? theme.drawerItemActive : theme.backgroundElement },
+                  ]}>
+                  <SymbolView
+                    name={{ ios: 'pencil', android: 'edit', web: 'edit' }}
+                    size={17}
+                    tintColor={theme.text}
+                  />
+                  <ThemedText style={styles.sheetActionLabel}>Rename</ThemedText>
+                </Pressable>
+                <Pressable
+                  onPress={() => openMoveSheet(sheetConversation)}
+                  style={({ pressed }) => [
+                    styles.sheetAction,
+                    { backgroundColor: pressed ? theme.drawerItemActive : theme.backgroundElement },
+                  ]}>
+                  <SymbolView
+                    name={{ ios: 'folder', android: 'folder', web: 'folder' }}
+                    size={17}
+                    tintColor={theme.text}
+                  />
+                  <ThemedText style={styles.sheetActionLabel}>Move to folder</ThemedText>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    const target = sheetConversation;
+                    closeSheet();
+                    confirmDelete(target);
+                  }}
+                  style={({ pressed }) => [
+                    styles.sheetAction,
+                    { backgroundColor: pressed ? '#FEE2E2' : theme.backgroundElement },
+                  ]}>
+                  <SymbolView
+                    name={{ ios: 'trash', android: 'delete', web: 'delete' }}
+                    size={17}
+                    tintColor="#DC2626"
+                  />
+                  <ThemedText style={[styles.sheetActionLabel, { color: '#DC2626' }]}>
+                    Delete
+                  </ThemedText>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {sheetMode === 'move' && sheetConversation ? (
+              <ScrollView style={styles.sheetScroll} keyboardShouldPersistTaps="handled">
+                {org.folders.length === 0 ? (
+                  <ThemedText themeColor="textSecondary" style={styles.sheetEmpty}>
+                    Create a folder first, then move chats into it.
+                  </ThemedText>
+                ) : (
+                  org.folders.map((folder) => {
+                    const active =
+                      org.folderByConversationId[sheetConversation.id] === folder.id;
+                    return (
+                      <Pressable
+                        key={folder.id}
+                        onPress={() => {
+                          org.moveToFolder(sheetConversation.id, folder.id);
+                          closeSheet();
+                        }}
+                        style={({ pressed }) => [
+                          styles.sheetAction,
+                          {
+                            backgroundColor: active
+                              ? theme.accentMuted
+                              : pressed
+                                ? theme.drawerItemActive
+                                : theme.backgroundElement,
+                          },
+                        ]}>
+                        <SymbolView
+                          name={{ ios: 'folder.fill', android: 'folder', web: 'folder' }}
+                          size={17}
+                          tintColor={active ? theme.accent : theme.text}
+                        />
+                        <ThemedText
+                          style={[
+                            styles.sheetActionLabel,
+                            active && { color: theme.accent, fontWeight: '600' },
+                          ]}>
+                          {folder.name}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })
+                )}
+                {org.folderByConversationId[sheetConversation.id] ? (
+                  <Pressable
+                    onPress={() => {
+                      org.moveToFolder(sheetConversation.id, null);
+                      closeSheet();
+                    }}
+                    style={({ pressed }) => [
+                      styles.sheetAction,
+                      {
+                        backgroundColor: pressed
+                          ? theme.drawerItemActive
+                          : theme.backgroundElement,
+                      },
+                    ]}>
+                    <SymbolView
+                      name={{ ios: 'tray.and.arrow.up', android: 'outdent', web: 'outdent' }}
+                      size={17}
+                      tintColor={theme.text}
+                    />
+                    <ThemedText style={styles.sheetActionLabel}>Remove from folder</ThemedText>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={() => setSheetMode('actions')}
+                  style={({ pressed }) => [
+                    styles.sheetAction,
+                    { backgroundColor: pressed ? theme.drawerItemActive : 'transparent' },
+                  ]}>
+                  <ThemedText themeColor="textSecondary" style={styles.sheetActionLabel}>
+                    Back
+                  </ThemedText>
+                </Pressable>
+              </ScrollView>
+            ) : null}
+
+            {sheetMode === 'rename' && sheetConversation ? (
+              <View style={styles.renameBlock}>
+                <TextInput
+                  value={renameDraft}
+                  onChangeText={setRenameDraft}
+                  autoFocus
+                  placeholder="Chat title"
+                  placeholderTextColor={theme.textSecondary}
+                  onSubmitEditing={submitRename}
+                  style={[
+                    styles.renameInput,
+                    {
+                      color: theme.text,
+                      borderColor: theme.composerBorder,
+                      backgroundColor: theme.backgroundElement,
+                    },
+                  ]}
+                />
+                <View style={styles.renameActions}>
+                  <Pressable
+                    onPress={() => setSheetMode('actions')}
+                    style={({ pressed }) => [
+                      styles.renameBtn,
+                      { backgroundColor: theme.backgroundElement },
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText style={styles.renameBtnLabel}>Cancel</ThemedText>
+                  </Pressable>
+                  <Pressable
+                    onPress={submitRename}
+                    disabled={!renameDraft.trim()}
+                    style={({ pressed }) => [
+                      styles.renameBtn,
+                      {
+                        backgroundColor: theme.accent,
+                        opacity: !renameDraft.trim() ? 0.45 : pressed ? 0.88 : 1,
+                      },
+                    ]}>
+                    <ThemedText style={[styles.renameBtnLabel, { color: '#FFFFFF' }]}>
+                      Save
+                    </ThemedText>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={pendingDelete !== null}
@@ -1038,7 +1477,7 @@ const styles = StyleSheet.create({
     height: '100%',
     zIndex: 2,
     borderRightWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     ...Platform.select({
       web: {
         flexShrink: 0,
@@ -1049,7 +1488,7 @@ const styles = StyleSheet.create({
   },
   overlayPanel: {
     flex: 1,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
   collapsedRail: {
     width: SIDEBAR_COLLAPSED_WIDTH,
@@ -1063,135 +1502,207 @@ const styles = StyleSheet.create({
       web: { flexShrink: 0 },
     }),
   },
+  heroBand: {
+    position: 'relative',
+    overflow: 'hidden',
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  heroBandMobile: {
+    borderRadius: 20,
+    marginBottom: 16,
+    paddingHorizontal: 12,
+  },
+  heroOrb: {
+    position: 'absolute',
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    top: -48,
+    right: -28,
+  },
+  heroOrbSmall: {
+    position: 'absolute',
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 1.5,
+    bottom: -18,
+    left: 18,
+    opacity: 0.35,
+  },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 2,
-    paddingVertical: Platform.OS === 'web' ? 10 : 6,
-    marginBottom: 2,
+    paddingVertical: Platform.OS === 'web' ? 12 : 10,
+    zIndex: 1,
   },
   brandRowMobile: {
-    paddingVertical: 10,
-    marginBottom: 4,
+    paddingVertical: 14,
   },
   brandLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 11,
     minWidth: 0,
     flex: 1,
   },
-  brandText: {
-    minWidth: 0,
-    gap: 0,
-  },
-  brandName: {
-    fontSize: 15,
-    lineHeight: 20,
-    letterSpacing: -0.35,
-  },
-  brandNameMobile: {
-    fontSize: 16,
-    lineHeight: 20,
-    letterSpacing: -0.35,
-    fontWeight: '700',
-  },
-  brandTagline: {
-    fontSize: 11,
-    lineHeight: 14,
-  },
-  closeChip: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+  logoFrame: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
+    transform: [{ rotate: '-4deg' }],
+  },
+  brandText: {
+    minWidth: 0,
+    gap: 1,
+  },
+  brandKicker: {
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+    textTransform: 'uppercase',
+  },
+  brandTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  brandName: {
+    fontSize: 20,
+    lineHeight: 24,
+    letterSpacing: -0.8,
+    fontWeight: '700',
+  },
+  brandNameMobile: {
+    fontSize: 22,
+    lineHeight: 26,
+    letterSpacing: -0.9,
+    fontWeight: '700',
+  },
+  aiBadge: {
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  aiBadgeLabel: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  closeChip: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navSection: {
+    gap: 10,
+    marginBottom: 12,
   },
   newChat: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    height: 40,
-    borderRadius: 10,
-    borderWidth: Platform.OS === 'web' ? 0 : StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    marginBottom: 8,
+    justifyContent: 'space-between',
+    minHeight: 58,
+    borderRadius: 16,
+    paddingLeft: 16,
+    paddingRight: 10,
+    paddingVertical: 10,
     ...Platform.select({
       web: { cursor: 'pointer' },
     }),
   },
   newChatMobile: {
-    height: 42,
-    borderRadius: 12,
-    borderWidth: 0,
-    paddingHorizontal: 14,
-    marginBottom: 8,
-    justifyContent: 'center',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#2563EB',
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.18,
-        shadowRadius: 6,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
+    minHeight: 62,
+    borderRadius: 18,
+  },
+  newChatCopy: {
+    gap: 2,
+    minWidth: 0,
+    flex: 1,
+  },
+  newChatEyebrow: {
+    color: 'rgba(255,255,255,0.62)',
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
   },
   newChatLabel: {
-    fontWeight: '600',
-  },
-  newChatLabelMobile: {
-    fontSize: 14,
-    lineHeight: 18,
+    color: '#FFFFFF',
+    fontSize: 15,
+    lineHeight: 19,
     fontWeight: '700',
-    letterSpacing: -0.15,
+    letterSpacing: -0.35,
   },
-  newFolder: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  newChatGlyph: {
+    width: 40,
     height: 40,
     borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tileRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  navTile: {
+    flex: 1,
+    minHeight: 88,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    gap: 6,
     ...Platform.select({
       web: { cursor: 'pointer' },
     }),
   },
-  newFolderPlus: {
-    fontSize: 18,
-    lineHeight: 20,
-    fontWeight: '700',
+  navTileSpacer: {
+    flex: 1,
   },
-  newFolderLabel: {
+  navTileIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navTileLabel: {
     fontSize: 14,
     lineHeight: 18,
-    fontWeight: '600',
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  navTileHint: {
+    fontSize: 11,
+    lineHeight: 14,
   },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 36,
-    borderRadius: 10,
-    borderWidth: Platform.OS === 'web' ? 0 : StyleSheet.hairlineWidth,
-    paddingHorizontal: 10,
-    marginBottom: 8,
-  },
-  searchWrapMobile: {
-    height: 38,
-    borderRadius: 11,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 10,
-    marginBottom: 6,
+    height: 40,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 4,
+    marginBottom: 12,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 14,
     lineHeight: 18,
     paddingVertical: 0,
     ...Platform.select({
@@ -1206,11 +1717,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     minHeight: 44,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1.5,
     paddingLeft: 12,
     paddingRight: 6,
-    marginBottom: 8,
   },
   folderInput: {
     flex: 1,
@@ -1233,14 +1743,14 @@ const styles = StyleSheet.create({
   folderSaveLabel: {
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   list: {
     flex: 1,
     minHeight: 0,
   },
   listContentMobile: {
-    paddingBottom: Spacing.one,
+    paddingBottom: Spacing.two,
   },
   loadMoreRow: {
     alignItems: 'center',
@@ -1279,19 +1789,13 @@ const styles = StyleSheet.create({
   groupLabel: {
     fontSize: 11,
     lineHeight: 14,
-    fontWeight: '600',
-    paddingHorizontal: 8,
-    paddingTop: 6,
-    paddingBottom: 3,
-    letterSpacing: 0.4,
+    fontWeight: '700',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
   groupLabelMobile: {
     fontSize: 10,
-    paddingHorizontal: 6,
-    paddingTop: 2,
-    paddingBottom: 4,
-    letterSpacing: 0.55,
+    letterSpacing: 0.7,
   },
   folderHeader: {
     flexDirection: 'row',
@@ -1319,41 +1823,40 @@ const styles = StyleSheet.create({
   item: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 34,
-    borderRadius: 8,
+    minHeight: 44,
+    borderRadius: 10,
     paddingLeft: 10,
     paddingRight: 4,
+    paddingVertical: 6,
     gap: 4,
     overflow: 'hidden',
   },
   itemMobile: {
-    minHeight: 40,
-    borderRadius: 10,
+    minHeight: 52,
+    borderRadius: 11,
     paddingLeft: 10,
     paddingRight: 4,
-    marginBottom: 1,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'transparent',
+    marginBottom: 2,
   },
   activeBar: {
     position: 'absolute',
     left: 0,
-    top: 8,
-    bottom: 8,
-    width: 3,
+    top: 12,
+    bottom: 12,
+    width: 2.5,
     borderRadius: 2,
   },
   itemMain: {
     flex: 1,
     minWidth: 0,
-    minHeight: 34,
+    minHeight: 36,
     justifyContent: 'center',
     ...Platform.select({
       web: { cursor: 'pointer' },
     }),
   },
   itemMainMobile: {
-    minHeight: 40,
+    minHeight: 44,
     paddingLeft: 4,
   },
   itemTitleRow: {
@@ -1375,16 +1878,179 @@ const styles = StyleSheet.create({
   itemTitleActive: {
     fontWeight: '600',
   },
+  itemMeta: {
+    fontSize: 11,
+    lineHeight: 14,
+    marginTop: 1,
+    paddingLeft: 1,
+  },
   deleteHit: {
-    width: 24,
-    height: 24,
+    width: 28,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 8,
   },
   deleteHitMobile: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+  },
+  listToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+    marginBottom: 8,
+    gap: 8,
+  },
+  listCountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minWidth: 0,
+    flex: 1,
+  },
+  listCountDash: {
+    width: 14,
+    height: 2.5,
+    borderRadius: 2,
+  },
+  listCount: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  sortGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 3,
+  },
+  sortChip: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    ...Platform.select({ web: { cursor: 'pointer' } }),
+  },
+  sortChipLabel: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    letterSpacing: 0.1,
+  },
+  groupLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 6,
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  groupDash: {
+    width: 10,
+    height: 2,
+    borderRadius: 1,
+  },
+  sheetOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(10, 10, 12, 0.45)',
+  },
+  sheetCard: {
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    maxHeight: '78%',
+    ...Platform.select({
+      web: {
+        maxWidth: 420,
+        alignSelf: 'center',
+        width: '100%',
+        borderRadius: 18,
+        marginBottom: 24,
+      },
+    }),
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    marginBottom: 12,
+  },
+  sheetTitle: {
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    marginBottom: 12,
+    paddingHorizontal: 2,
+  },
+  sheetActions: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  sheetScroll: {
+    maxHeight: 320,
+  },
+  sheetAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 48,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    marginBottom: 6,
+    ...Platform.select({ web: { cursor: 'pointer' } }),
+  },
+  sheetActionLabel: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '500',
+  },
+  sheetEmpty: {
+    fontSize: 14,
+    lineHeight: 20,
+    paddingVertical: 12,
+    paddingHorizontal: 4,
+  },
+  renameBlock: {
+    gap: 12,
+    paddingBottom: 4,
+  },
+  renameInput: {
+    minHeight: 46,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    fontSize: 15,
+    lineHeight: 20,
+    ...Platform.select({
+      web: { outlineStyle: 'none' as unknown as undefined },
+    }),
+  },
+  renameActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  renameBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({ web: { cursor: 'pointer' } }),
+  },
+  renameBtnLabel: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '600',
   },
   modalOverlay: {
     flex: 1,
@@ -1465,39 +2131,44 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
   },
-  accountRow: {
+  accountDock: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    marginTop: 4,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderRadius: 10,
-    ...Platform.select({
-      web: { cursor: 'pointer' },
-    }),
-  },
-  accountRowMobile: {
-    marginTop: 6,
+    marginTop: 8,
     paddingHorizontal: 10,
     paddingVertical: 10,
-    borderTopWidth: 0,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
-    gap: 10,
+    ...Platform.select({
+      web: { cursor: 'pointer' },
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
+      },
+      android: { elevation: 2 },
+    }),
+  },
+  accountDockMobile: {
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 18,
+    gap: 11,
   },
   accountAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 32,
+    height: 32,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   accountAvatarMobile: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 12,
   },
   accountText: {
     flex: 1,
@@ -1506,16 +2177,24 @@ const styles = StyleSheet.create({
   accountName: {
     fontSize: 13,
     lineHeight: 17,
-    fontWeight: '600',
+    fontWeight: '700',
+    letterSpacing: -0.15,
   },
   accountSub: {
     fontSize: 11,
     lineHeight: 14,
   },
-  railButton: {
-    width: 40,
-    height: 40,
+  accountGear: {
+    width: 36,
+    height: 36,
     borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  railButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({
@@ -1535,9 +2214,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   iconHit: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -47,7 +47,7 @@ export function MindMapExpandedPanel({
                 web: 'account_tree',
               } as never
             }
-            size={18}
+            size={20}
             tintColor={ACCENT}
             weight="medium"
           />
@@ -124,9 +124,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   iconWell: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -153,7 +153,8 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   title: {
-    fontSize: 15,
+    fontSize: 17,
+    lineHeight: 22,
     letterSpacing: -0.2,
   },
   backBtn: {

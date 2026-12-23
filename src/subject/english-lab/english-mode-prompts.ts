@@ -2,9 +2,8 @@ import type { EnglishMode } from '@/types/chat';
 import type { SubjectPrompts } from '@/subject/subjects/types';
 import {
   ENGLISH_DIAGRAM_ADDENDUM,
-  SUBJECT_DIAGRAM_ACCURACY_RULES,
-  SUBJECT_DIAGRAM_DESIGN_SYSTEM,
-  SUBJECT_DIAGRAM_HTML_CONTRACT,
+  SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES,
+  SUBJECT_DIAGRAM_IMAGE_CONTRACT,
 } from '@/subject/diagram-prompt';
 
 /**
@@ -20,17 +19,13 @@ Prefer: argumentative essay, literary analysis paragraph, narrative opening, PEE
 Caption: "Generated writing workshop - teaching model; revise in your own voice."
 If the topic is unclear, build a PEEL paragraph workshop on "Should schools start later?" Keep JS under 220 lines. Keep all prose outside the fence.`,
 
-  diagram: `The user selected Diagram mode. GENERATE a publication-quality English / literature diagram now. Do not embed or link external libraries.
+  diagram: `The user selected Diagram mode. The server will turn your brief into a PNG English / literature teaching diagram.
 ` +
-    SUBJECT_DIAGRAM_HTML_CONTRACT +
+    SUBJECT_DIAGRAM_IMAGE_CONTRACT +
     `
 
 ` +
-    SUBJECT_DIAGRAM_DESIGN_SYSTEM +
-    `
-
-` +
-    SUBJECT_DIAGRAM_ACCURACY_RULES +
+    SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES +
     `
 
 ` +

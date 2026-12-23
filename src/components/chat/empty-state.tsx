@@ -1,4 +1,4 @@
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 
 import { AssistantAvatar } from '@/components/chat/assistant-avatar';
@@ -43,6 +43,7 @@ import {
   DEFAULT_DZONGKHA_MODE,
 } from '@/subject/dzongkha-lab';
 import { KidEmptyState } from '@/components/chat/kid-empty-state';
+import { GoPremiumButton } from '@/components/go-premium-button';
 import { Spacing } from '@/constants/theme';
 import { useAppSettings } from '@/context/app-settings-context';
 import { useTheme } from '@/hooks/use-theme';
@@ -130,7 +131,9 @@ export function EmptyState({
 }: EmptyStateProps) {
   const theme = useTheme();
   const { showSuggestions } = useAppSettings();
+  const { width } = useWindowDimensions();
   const isWeb = Platform.OS === 'web';
+  const cards = isWeb && width >= 720;
 
   if (simpleChat) {
     return (
@@ -217,22 +220,22 @@ export function EmptyState({
         : (getSubjectTutorTitle(subject) ?? 'How can I help?');
 
   return (
-    <View style={[styles.container, isWeb && styles.containerWeb]}>
-      <View style={styles.hero}>
+    <View style={[styles.container, cards && styles.containerWeb]}>
+      <View style={[styles.hero, !cards && styles.heroNative]}>
         {subject && iconName ? (
           <View
             style={[
               styles.subjectBadge,
-              isWeb && styles.subjectBadgeWeb,
+              cards && styles.subjectBadgeWeb,
               { backgroundColor: tint(subjectAccent, 0.14) },
             ]}>
-            <SymbolView name={iconName} size={isWeb ? 22 : 28} tintColor={subjectAccent} />
+            <SymbolView name={iconName} size={22} tintColor={subjectAccent} />
           </View>
         ) : (
-          <AssistantAvatar size={isWeb ? 44 : 56} />
+          <AssistantAvatar size={cards ? 44 : 48} />
         )}
 
-        <ThemedText type="subtitle" style={[styles.greeting, isWeb && styles.greetingWeb]}>
+        <ThemedText type="subtitle" style={[styles.greeting, cards && styles.greetingWeb]}>
           {greeting}
         </ThemedText>
         {subject === 'dzongkha' && subjectConfig?.greetingRomanization ? (
@@ -240,13 +243,14 @@ export function EmptyState({
             ({subjectConfig.greetingRomanization})
           </ThemedText>
         ) : null}
-        <ThemedText themeColor="textSecondary" style={[styles.subtitle, isWeb && styles.subtitleWeb]}>
+        <ThemedText themeColor="textSecondary" style={[styles.subtitle, cards && styles.subtitleWeb]}>
           {subtitle}
         </ThemedText>
+        {!subject ? <GoPremiumButton variant="hero" /> : null}
       </View>
 
       {showSuggestions ? (
-        <View style={[styles.promptGrid, isWeb && styles.promptGridWeb]}>
+        <View style={[styles.promptGrid, cards && styles.promptGridWeb]}>
           {prompts.map((prompt, index) => {
             const mark = PROMPT_MARKS[index % PROMPT_MARKS.length];
             return (
@@ -255,22 +259,38 @@ export function EmptyState({
                 onPress={() => onSelectPrompt(prompt)}
                 style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                   styles.promptCard,
-                  isWeb && styles.promptCardWeb,
+                  cards && styles.promptCardWeb,
                   {
-                    backgroundColor: isWeb ? theme.composerBackground : theme.background,
-                    borderColor: hovered && isWeb ? mark.color : theme.composerBorder,
+                    backgroundColor: cards ? theme.composerBackground : theme.suggestionChip,
+                    borderColor: cards
+                      ? hovered
+                        ? mark.color
+                        : theme.composerBorder
+                      : 'transparent',
                   },
-                  hovered && isWeb && styles.promptCardHover,
+                  hovered && cards && styles.promptCardHover,
                   pressed && styles.cardPressed,
                 ]}>
-                <View style={[styles.promptIcon, { backgroundColor: tint(mark.color, 0.14) }]}>
+                {cards ? (
+                  <View style={[styles.promptIcon, { backgroundColor: tint(mark.color, 0.14) }]}>
+                    <SymbolView
+                      name={{ ios: mark.ios, android: mark.android, web: mark.web }}
+                      size={16}
+                      tintColor={mark.color}
+                    />
+                  </View>
+                ) : (
                   <SymbolView
                     name={{ ios: mark.ios, android: mark.android, web: mark.web }}
-                    size={isWeb ? 16 : 14}
+                    size={16}
                     tintColor={mark.color}
                   />
-                </View>
-                <ThemedText style={[styles.promptText, isWeb && styles.promptTextWeb]}>{prompt}</ThemedText>
+                )}
+                <ThemedText
+                  numberOfLines={2}
+                  style={[styles.promptText, cards && styles.promptTextWeb]}>
+                  {prompt}
+                </ThemedText>
               </Pressable>
             );
           })}
@@ -283,10 +303,11 @@ export function EmptyState({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.five,
-    gap: Spacing.five,
+    justifyContent: 'flex-end',
+    paddingHorizontal: 20,
+    paddingTop: Spacing.three,
+    paddingBottom: Spacing.three,
+    gap: Spacing.three,
   },
   containerWeb: {
     justifyContent: 'flex-end',
@@ -299,10 +320,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
   },
+  heroNative: {
+    flexGrow: 1,
+    flexShrink: 1,
+    justifyContent: 'center',
+    gap: 10,
+    paddingBottom: Spacing.two,
+  },
   subjectBadge: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -312,10 +340,11 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   greeting: {
-    fontSize: 26,
+    fontSize: 28,
     lineHeight: 34,
+    fontWeight: '600',
     textAlign: 'center',
-    letterSpacing: -0.3,
+    letterSpacing: -0.45,
   },
   greetingWeb: {
     fontSize: 32,
@@ -331,9 +360,9 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 15,
-    lineHeight: 22,
+    lineHeight: 21,
     textAlign: 'center',
-    maxWidth: 320,
+    maxWidth: 280,
   },
   subtitleWeb: {
     maxWidth: 420,
@@ -341,7 +370,8 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   promptGrid: {
-    gap: Spacing.two,
+    alignItems: 'flex-start',
+    gap: 8,
   },
   promptGridWeb: {
     flexDirection: 'row',
@@ -352,18 +382,23 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   promptCard: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingVertical: Spacing.three,
-    paddingHorizontal: Spacing.three,
+    gap: 8,
+    minHeight: 40,
+    borderRadius: 999,
+    borderWidth: 0,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
   },
   promptCardWeb: {
+    alignSelf: 'stretch',
     flexBasis: 'calc(50% - 5px)' as unknown as number,
     flexGrow: 0,
     width: 'calc(50% - 5px)' as unknown as number,
+    borderWidth: 1,
     minHeight: 84,
     borderRadius: 16,
     paddingVertical: 14,
@@ -395,8 +430,8 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.99 }],
   },
   promptText: {
-    flex: 1,
-    fontSize: 14,
+    flexShrink: 1,
+    fontSize: 15,
     lineHeight: 20,
     fontWeight: '500',
   },

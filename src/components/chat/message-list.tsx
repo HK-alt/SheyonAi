@@ -19,7 +19,7 @@ import type { ParsedAnatomy } from '@/subject/biology-lab/anatomy-parser';
 import type { ParsedField } from '@/subject/physics-lab/field-parser';
 import type { ParsedMolecule } from '@/subject/chemistry-lab/molecule-parser';
 import type { ParsedWebsitePreview } from '@/subject/website-preview-parser';
-import type { Message, TutorMode, TypingStage } from '@/types/chat';
+import type { GenerationProgress, Message, TutorMode, TypingStage } from '@/types/chat';
 
 /** Continuous scroll distance required before hiding / showing chrome. */
 const ACCUMULATE_HIDE_PX = 56;
@@ -34,6 +34,8 @@ type MessageListProps = {
   messages: Message[];
   isTyping: boolean;
   typingStage?: TypingStage;
+  /** Determinate progress for Diagram image generation. */
+  generationProgress?: GenerationProgress | null;
   streamingMessageId?: string | null;
   isGenerating?: boolean;
   onRegenerate?: () => void;
@@ -55,12 +57,14 @@ type MessageListProps = {
   hasMoreOlder?: boolean;
   loadingOlder?: boolean;
   onLoadOlder?: () => void;
+  subject?: string;
 };
 
 export function MessageList({
   messages,
   isTyping,
   typingStage,
+  generationProgress = null,
   streamingMessageId,
   isGenerating = false,
   onRegenerate,
@@ -81,6 +85,7 @@ export function MessageList({
   hasMoreOlder,
   loadingOlder,
   onLoadOlder,
+  subject,
 }: MessageListProps) {
   const listRef = useRef<FlatList<Message>>(null);
 
@@ -293,6 +298,7 @@ export function MessageList({
           onCoachReply={onCoachReply}
           kidMode={kidMode}
           onKidChoice={onKidChoice}
+          subject={subject}
         />
       )}
       contentContainerStyle={styles.content}
@@ -319,7 +325,7 @@ export function MessageList({
       ListFooterComponent={
         isTyping ? (
           <View style={styles.typingRow}>
-            <TypingIndicator stage={typingStage} />
+            <TypingIndicator stage={typingStage} progress={generationProgress} />
           </View>
         ) : null
       }

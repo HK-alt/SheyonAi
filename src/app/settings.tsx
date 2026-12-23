@@ -183,7 +183,7 @@ export default function SettingsScreen() {
     setLearningLevel,
   } = useAppSettings();
   const { clearAllConversations, conversations } = useChat();
-  const { user } = useAuthContext();
+  const { user, userRole } = useAuthContext();
   const { signOut, isDevBypassSession } = useSupabaseAuth();
   const [copied, setCopied] = useState(false);
   const [cacheCleared, setCacheCleared] = useState(false);
@@ -291,7 +291,7 @@ export default function SettingsScreen() {
           ]}>
           <SymbolView
             name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }}
-            size={18}
+            size={22}
             weight="semibold"
             tintColor={theme.text}
           />
@@ -467,6 +467,19 @@ export default function SettingsScreen() {
 
         <SectionLabel>Account</SectionLabel>
         <SettingsCard>
+          {userRole === 'admin' ? (
+            <SettingsRow
+              icon={{
+                ios: 'shield.checkered',
+                android: 'admin_panel_settings',
+                web: 'admin_panel_settings',
+              }}
+              label="Admin Console"
+              subtitle="Manage users, billing, and platform settings"
+              onPress={() => router.push('/admin' as never)}
+              showChevron
+            />
+          ) : null}
           <SettingsRow
             icon={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
             label={copied ? 'Email copied' : 'Copy email'}
@@ -574,8 +587,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backButton: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
@@ -586,7 +599,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   headerSpacer: {
-    width: 36,
+    width: 44,
   },
   content: {
     paddingHorizontal: Spacing.three,

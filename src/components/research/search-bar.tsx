@@ -71,7 +71,7 @@ export function ResearchSearchBar({
           ) : (
             <SymbolView
               name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
-              size={18}
+              size={20}
               tintColor={selected.color}
               weight="medium"
             />
@@ -234,9 +234,9 @@ const styles = StyleSheet.create({
     }),
   },
   iconSlot: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -264,9 +264,9 @@ const styles = StyleSheet.create({
     }),
   },
   clearButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({

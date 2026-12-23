@@ -6,16 +6,21 @@ import {
   Modal,
   Platform,
   Pressable,
-  RefreshControl,
   StyleSheet,
   View,
 } from 'react-native';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import * as DocumentPicker from 'expo-document-picker';
 
+import { AdminEmptyState } from '@/components/admin/admin-empty-state';
+import { AdminFilterChip } from '@/components/admin/admin-filter-chip';
+import { AdminHeaderAction, AdminHeaderActions } from '@/components/admin/admin-header-action';
+import { AdminListBody } from '@/components/admin/admin-list-body';
 import { AdminPage } from '@/components/admin/admin-page';
+import { AdminSkeletonRow } from '@/components/admin/admin-skeleton';
+import { StatsCard } from '@/components/admin/stats-card';
 import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
+import { useAdminTheme as useTheme } from '@/hooks/use-admin-theme';
 import { postAiJsonWithFallback, processDocumentUrls } from '@/lib/ai-backend';
 import { supabase } from '@/lib/supabase';
 
@@ -67,7 +72,6 @@ function DocItem({ doc, onDelete, onReindex, reindexing }: DocItemProps) {
 
   return (
     <View style={[styles.docRow, { borderBottomColor: theme.headerBorder }]}>
-      {/* File type icon */}
       <View style={[styles.docIconWrap, { backgroundColor: theme.backgroundElement }]}>
         <SymbolView
           name={mimeSymbol(doc.mime_type)}
@@ -76,7 +80,6 @@ function DocItem({ doc, onDelete, onReindex, reindexing }: DocItemProps) {
         />
       </View>
 
-      {/* Info */}
       <View style={styles.docInfo}>
         <ThemedText style={styles.docName} numberOfLines={2}>
           {doc.filename}
@@ -113,7 +116,6 @@ function DocItem({ doc, onDelete, onReindex, reindexing }: DocItemProps) {
         </ThemedText>
       </View>
 
-      {/* Actions */}
       <View style={styles.docActions}>
         <Pressable
           onPress={() => onReindex(doc.id)}
@@ -183,7 +185,6 @@ async function deleteDocument(id: string) {
 }
 
 async function reindexDocument(id: string) {
-  // Fetch the document to get storagePath and mimeType for the correct payload
   const { data: doc, error: fetchError } = await supabase
     .from('documents')
     .select('storage_path, mime_type')
@@ -230,7 +231,6 @@ async function uploadCurriculumDocument(
   } = await supabase.auth.getUser();
   if (!user) throw new Error('Not authenticated');
 
-  // Read blob from URI
   let uploadBody: Blob;
   if (Platform.OS === 'web') {
     const resp = await fetch(uri);
@@ -266,7 +266,6 @@ async function uploadCurriculumDocument(
     throw new Error(`Metadata insert failed: ${insertError?.message}`);
   }
 
-  // Process
   const {
     data: { session },
   } = await supabase.auth.getSession();
@@ -285,7 +284,6 @@ async function uploadCurriculumDocument(
 
   if (!fnResp.ok) {
     const text = await fnResp.text();
-    // Don't delete — doc is stored, admin can reindex later
     console.warn('Process-document failed:', text);
     throw new Error(`Processing failed (${fnResp.status}). Document saved; try Reindex.`);
   }
@@ -348,7 +346,7 @@ const pickerStyles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-    ...Platform.select({ web: { boxShadow: '0 8px 32px rgba(0,0,0,0.2)' } }),
+    ...Platform.select({ web: { boxShadow: '0 16px 40px rgba(0,0,0,0.45)' } }),
   },
   title: {
     fontSize: 14,
@@ -363,6 +361,12 @@ const pickerStyles = StyleSheet.create({
   },
   itemText: { fontSize: 14 },
 });
+
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'curriculum', label: 'Curriculum' },
+  { key: 'user', label: 'Uploaded' },
+];
 
 export default function AdminContentScreen() {
   const theme = useTheme();
@@ -476,114 +480,122 @@ export default function AdminContentScreen() {
   }
 
   const totalChunks = docs.reduce((s, d) => s + (d.chunk_count ?? 0), 0);
-
-  const FILTERS: { key: Filter; label: string; count: number }[] = [
-    { key: 'all', label: 'All', count: docs.length },
-    { key: 'curriculum', label: 'Curriculum', count: docs.filter((d) => d.is_curriculum).length },
-    { key: 'user', label: 'Uploaded', count: docs.filter((d) => !d.is_curriculum).length },
-  ];
+  const curriculumCount = docs.filter((d) => d.is_curriculum).length;
+  const uploadedCount = docs.filter((d) => !d.is_curriculum).length;
 
   return (
     <AdminPage
       title="Content"
       subtitle={`${docs.length} document${docs.length !== 1 ? 's' : ''} · ${totalChunks} chunks`}
       actions={
-        <Pressable
-          onPress={handleUploadPress}
-          disabled={uploading}
-          style={({ pressed }) => [
-            uploadBtnStyle.btn,
-            { backgroundColor: theme.accent },
-            (pressed || uploading) && { opacity: 0.7 },
-          ]}>
-          {uploading ? (
-            <ActivityIndicator size="small" color="#fff" />
-          ) : (
-            <SymbolView
-              name={{ ios: 'arrow.up.circle.fill', android: 'upload', web: 'upload' }}
-              size={14}
-              tintColor="#fff"
-            />
-          )}
-          <ThemedText style={uploadBtnStyle.text}>
-            {uploading ? 'Uploading…' : 'Upload Curriculum'}
-          </ThemedText>
-        </Pressable>
+        <AdminHeaderActions>
+          <AdminHeaderAction
+            label="Refresh"
+            onPress={() => void load()}
+            symbol={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
+          />
+          <AdminHeaderAction
+            label={uploading ? 'Uploading…' : 'Upload Curriculum'}
+            onPress={() => void handleUploadPress()}
+            symbol={{ ios: 'arrow.up.circle.fill', android: 'upload', web: 'upload' }}
+            primary
+          />
+        </AdminHeaderActions>
       }>
-      {/* Filter tabs */}
-      <View style={[styles.filterRow, { borderBottomColor: theme.headerBorder }]}>
-        {FILTERS.map((f) => (
-          <Pressable
-            key={f.key}
-            onPress={() => setFilter(f.key)}
-            style={[
-              styles.filterTab,
-              filter === f.key && {
-                borderBottomColor: theme.accent,
-                borderBottomWidth: 2,
-              },
-            ]}>
-            <ThemedText
-              style={[
-                styles.filterLabel,
-                { color: filter === f.key ? theme.accent : theme.textSecondary },
-                filter === f.key && styles.filterLabelActive,
-              ]}>
-              {f.label}
-            </ThemedText>
-            <View
-              style={[
-                styles.countChip,
-                { backgroundColor: theme.backgroundElement },
-              ]}>
-              <ThemedText style={[styles.countText, { color: theme.textSecondary }]}>
-                {f.count}
-              </ThemedText>
-            </View>
-          </Pressable>
-        ))}
-      </View>
-
-      {loading && !refreshing ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" />
-          <ThemedText style={styles.loadingText} themeColor="textSecondary">
-            Loading documents…
-          </ThemedText>
-        </View>
-      ) : (
-        <FlatList
-          data={filtered}
-          keyExtractor={(d) => d.id}
-          renderItem={({ item }) => (
-            <DocItem
-              doc={item}
-              onDelete={confirmDelete}
-              onReindex={handleReindex}
-              reindexing={reindexingId === item.id}
+      <AdminListBody>
+        <View style={styles.stack}>
+          {/* KPI strip */}
+          <View style={styles.kpiGrid}>
+            <StatsCard
+              label="Total"
+              value={docs.length}
+              sub="All documents"
+              accent={theme.accent}
+              symbol={{ ios: 'doc.fill', android: 'description', web: 'description' }}
+              delayMs={0}
             />
-          )}
-          onRefresh={() => load(true)}
-          refreshing={refreshing}
-          contentContainerStyle={[
-            styles.listContent,
-            filtered.length === 0 && styles.listEmpty,
-          ]}
-          ListEmptyComponent={
-            <View style={styles.center}>
-              <SymbolView
-                name={{ ios: 'tray.fill', android: 'inbox', web: 'inbox' }}
-                size={32}
-                tintColor={theme.textSecondary}
-                style={{ opacity: 0.4 }}
+            <StatsCard
+              label="Curriculum"
+              value={curriculumCount}
+              sub="Admin-uploaded"
+              accent={theme.sidebarAccent}
+              symbol={{ ios: 'book.closed.fill', android: 'menu_book', web: 'menu_book' }}
+              delayMs={40}
+            />
+            <StatsCard
+              label="Uploaded"
+              value={uploadedCount}
+              sub="User documents"
+              accent={theme.warning}
+              symbol={{ ios: 'arrow.up.doc.fill', android: 'upload_file', web: 'upload_file' }}
+              delayMs={80}
+            />
+            <StatsCard
+              label="Chunks"
+              value={totalChunks}
+              sub="Indexed segments"
+              accent={theme.success}
+              symbol={{ ios: 'puzzlepiece.fill', android: 'extension', web: 'extension' }}
+              delayMs={120}
+            />
+          </View>
+
+          {/* Filter chips */}
+          <View style={styles.filters}>
+            {FILTERS.map((f) => (
+              <AdminFilterChip
+                key={f.key}
+                label={f.label}
+                active={filter === f.key}
+                count={
+                  f.key === 'all'
+                    ? docs.length
+                    : f.key === 'curriculum'
+                      ? curriculumCount
+                      : uploadedCount
+                }
+                onPress={() => setFilter(f.key)}
               />
-              <ThemedText themeColor="textSecondary" style={styles.emptyText}>
-                No documents found
-              </ThemedText>
-            </View>
-          }
-        />
-      )}
+            ))}
+          </View>
+
+          <FlatList
+            data={loading && !refreshing ? [] : filtered}
+            keyExtractor={(d) => d.id}
+            style={styles.list}
+            contentContainerStyle={[
+              styles.listContent,
+              filtered.length === 0 && styles.listEmpty,
+            ]}
+            renderItem={({ item }) => (
+              <DocItem
+                doc={item}
+                onDelete={confirmDelete}
+                onReindex={handleReindex}
+                reindexing={reindexingId === item.id}
+              />
+            )}
+            onRefresh={() => load(true)}
+            refreshing={refreshing}
+            ListEmptyComponent={
+              loading && !refreshing ? (
+                <View style={styles.skeletonList}>
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <AdminSkeletonRow key={i} />
+                  ))}
+                </View>
+              ) : (
+                <AdminEmptyState
+                  symbol={{ ios: 'tray.fill', android: 'inbox', web: 'inbox' }}
+                  title="No documents found"
+                  description="Upload curriculum or reference materials to get started."
+                  iconColor={theme.accent}
+                />
+              )
+            }
+          />
+        </View>
+      </AdminListBody>
 
       <SubjectPickerModal
         visible={showSubjectPicker}
@@ -594,69 +606,47 @@ export default function AdminContentScreen() {
   );
 }
 
-const uploadBtnStyle = StyleSheet.create({
-  btn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    ...Platform.select({ web: { cursor: 'pointer' } }),
-  },
-  text: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-});
-
 const styles = StyleSheet.create({
-  filterRow: {
-    flexDirection: 'row',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 20,
-    maxWidth: 960,
-    width: '100%',
-    alignSelf: 'center',
+  stack: {
+    flex: 1,
+    minHeight: 0,
+    gap: 14,
   },
-  filterTab: {
+  kpiGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  filters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-    marginRight: 16,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-    ...Platform.select({ web: { cursor: 'pointer' } }),
+    alignItems: 'center',
   },
-  filterLabel: {
-    fontSize: 13,
-    fontWeight: '500',
+  list: {
+    flex: 1,
+    minHeight: 0,
   },
-  filterLabelActive: {
-    fontWeight: '700',
+  listContent: {
+    paddingBottom: 48,
   },
-  countChip: {
-    borderRadius: 10,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
+  listEmpty: {
+    flex: 1,
   },
-  countText: {
-    fontSize: 11,
-    fontWeight: '600',
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 48,
+    gap: 10,
   },
+  skeletonList: { flex: 1 },
   docRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
     paddingVertical: 14,
-    paddingHorizontal: 20,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    maxWidth: 960,
-    width: '100%',
-    alignSelf: 'center',
   },
   docIconWrap: {
     width: 36,
@@ -713,25 +703,5 @@ const styles = StyleSheet.create({
   actionText: {
     fontSize: 12,
     fontWeight: '600',
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 48,
-    gap: 10,
-  },
-  emptyText: {
-    fontSize: 13,
-  },
-  loadingText: {
-    fontSize: 13,
-    marginTop: 8,
-  },
-  listContent: {
-    paddingBottom: 48,
-  },
-  listEmpty: {
-    flex: 1,
   },
 });

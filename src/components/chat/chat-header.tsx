@@ -127,7 +127,7 @@ export function ChatHeader({
           <IconButton onPress={onBack} accessibilityLabel="Go back" quiet={isWeb}>
             <SymbolView
               name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }}
-              size={18}
+              size={22}
               weight="semibold"
               tintColor={theme.text}
             />
@@ -139,8 +139,8 @@ export function ChatHeader({
             quiet={isWeb}>
             <SymbolView
               name={{ ios: 'line.3.horizontal', android: 'menu', web: 'menu' }}
-              size={18}
-              weight="medium"
+              size={22}
+              weight="semibold"
               tintColor={theme.text}
             />
           </IconButton>
@@ -148,7 +148,7 @@ export function ChatHeader({
 
         <View style={[styles.titleBlock, alignTitleStart && styles.titleBlockStart]}>
           <View style={styles.titleRow}>
-            {isWeb ? null : <AssistantAvatar size={28} />}
+            {isWeb ? null : <AssistantAvatar size={32} />}
             <ThemedText
               type="smallBold"
               style={[styles.title, isWeb && styles.titleWeb]}
@@ -177,8 +177,8 @@ export function ChatHeader({
               quiet={isWeb}>
               <SymbolView
                 name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
-                size={17}
-                weight="medium"
+                size={21}
+                weight="semibold"
                 tintColor={theme.text}
               />
             </IconButton>
@@ -213,19 +213,19 @@ const styles = StyleSheet.create({
   containerWeb: {
     paddingHorizontal: Spacing.four,
     paddingBottom: 10,
-    minHeight: 52,
+    minHeight: 56,
   },
   iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconButtonQuiet: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({
@@ -248,15 +248,15 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
   },
   title: {
-    fontSize: 16,
-    lineHeight: 20,
+    fontSize: 17,
+    lineHeight: 22,
     flexShrink: 1,
   },
   titleWeb: {
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 17,
+    lineHeight: 22,
     fontWeight: '600',
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
   },
   trailing: {
     marginTop: 4,

@@ -6,10 +6,9 @@ import {
 } from '@/subject/science-graph/graph-prompt';
 import {
   BIOLOGY_DIAGRAM_ADDENDUM,
-  BIOLOGY_DIAGRAM_CATALOG_PRIORITY,
-  SUBJECT_DIAGRAM_ACCURACY_RULES,
   SUBJECT_DIAGRAM_DESIGN_SYSTEM,
-  SUBJECT_DIAGRAM_HTML_CONTRACT,
+  SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES,
+  SUBJECT_DIAGRAM_IMAGE_CONTRACT,
 } from '@/subject/diagram-prompt';
 
 
@@ -31,37 +30,21 @@ ${SCIENCE_GRAPH_SCHEMA_EXAMPLE_LINE}
 \`\`\``,
 
   diagram:
-    `The user selected Diagram mode for biology or medical teaching figures.
+    `The user selected Diagram mode for biology or medical teaching figures. The server will turn your brief into a PNG image.
 
 ` +
-    BIOLOGY_DIAGRAM_CATALOG_PRIORITY +
-    `
-
-PATH A — catalog match: If the topic clearly matches a catalog figure, write one short intro sentence, then exactly one \`\`\`json fence (no HTML):
-{"diagramId":"photosynthesis","title":"Photosynthesis overview","focus":"chloroplast light vs dark reactions","labels":[{"id":"thylakoid","title":"Thylakoid","detail":"Membrane stacks where light-dependent reactions split water and make ATP/NADPH."}]}
-diagramId MUST be one of: kidney, nephron, animal_cell, mitosis, heart_flow, food_web, photosynthesis, neuron_synapse, digestive_tract, respiratory_system
-Include 4–8 labels with accurate titles + 1–2 sentence teaching details. Keep all prose outside the fence.
-
-PATH B — any other biology/medical topic: Do NOT force a wrong catalog id. GENERATE a publication-quality self-contained textbook diagram NOW.
-CRITICAL: no PhET/LabXchange/CDNs/external images. All CSS and SVG/JS inline. Fence language MUST be html.
-
-` +
-    SUBJECT_DIAGRAM_HTML_CONTRACT +
+    SUBJECT_DIAGRAM_IMAGE_CONTRACT +
     `
 
 ` +
-    SUBJECT_DIAGRAM_DESIGN_SYSTEM +
-    `
-
-` +
-    SUBJECT_DIAGRAM_ACCURACY_RULES +
+    SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES +
     `
 
 ` +
     BIOLOGY_DIAGRAM_ADDENDUM +
     `
 
-Cover anatomy pathways, organs, physiology, cell processes, ecology, or medical teaching schematics as requested. Never claim a diagnosis, clinical scan, or photo of a real patient. Keep all prose outside the fence.`,
+Cover anatomy pathways, organs, physiology, cell processes, ecology, or medical teaching schematics as requested.`,
 
   sim:
     `The user selected Lab (Simulate) mode. GENERATE a publication-quality interactive biology lab NOW.

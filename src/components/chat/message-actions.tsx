@@ -6,6 +6,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { extractUchenClipboardText } from '@/subject/dzongkha-lab/uchen-text';
 
 type MessageActionsProps = {
   content: string;
@@ -16,10 +17,13 @@ type MessageActionsProps = {
   canEdit?: boolean;
   onEdit?: () => void;
   keyTerms?: string[];
+  /** When true, show a Copy Uchen action if the message has Tibetan script. */
+  showCopyUchen?: boolean;
 };
 
 const ACTION_ICONS = {
   copy: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
+  uchen: { ios: 'character.textbox', android: 'translate', web: 'translate' },
   keys: { ios: 'key', android: 'key', web: 'key' },
   regenerate: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
   edit: { ios: 'pencil', android: 'edit', web: 'edit' },
@@ -74,14 +78,23 @@ export function MessageActions({
   canEdit = false,
   onEdit,
   keyTerms = [],
+  showCopyUchen = false,
 }: MessageActionsProps) {
   const theme = useTheme();
-  const [copied, setCopied] = useState<'all' | 'keys' | null>(null);
+  const [copied, setCopied] = useState<'all' | 'keys' | 'uchen' | null>(null);
   const [hasFocus, setHasFocus] = useState(false);
+  const uchenText = showCopyUchen ? extractUchenClipboardText(content) : '';
 
   async function handleCopy() {
     await Clipboard.setStringAsync(content);
     setCopied('all');
+    setTimeout(() => setCopied(null), 1500);
+  }
+
+  async function handleCopyUchen() {
+    if (!uchenText) return;
+    await Clipboard.setStringAsync(uchenText);
+    setCopied('uchen');
     setTimeout(() => setCopied(null), 1500);
   }
 
@@ -106,6 +119,15 @@ export function MessageActions({
         onPress={handleCopy}
         onFocusChange={setHasFocus}
       />
+      {uchenText.length > 0 ? (
+        <ActionButton
+          label={copied === 'uchen' ? 'Uchen copied' : 'Copy Uchen'}
+          icon={ACTION_ICONS.uchen}
+          active={copied === 'uchen'}
+          onPress={handleCopyUchen}
+          onFocusChange={setHasFocus}
+        />
+      ) : null}
       {keyTerms.length > 0 && (
         <ActionButton
           label={copied === 'keys' ? 'Key terms copied' : 'Copy key terms'}
@@ -133,7 +155,7 @@ export function MessageActions({
       ) : null}
       {copied ? (
         <ThemedText type="small" style={[styles.status, { color: theme.textSecondary }]}>
-          {copied === 'keys' ? 'Keys copied' : 'Copied'}
+          {copied === 'keys' ? 'Keys copied' : copied === 'uchen' ? 'Uchen copied' : 'Copied'}
         </ThemedText>
       ) : null}
     </View>

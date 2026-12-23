@@ -291,19 +291,23 @@ export function ChatComposer({
 
   useEffect(() => {
     if (isDzongkhaWorkspace) {
-      setDzongkhaMode((current) => current ?? DEFAULT_DZONGKHA_MODE);
+      setDzongkhaMode((current) =>
+        !current || (current as string) === 'library'
+          ? DEFAULT_DZONGKHA_MODE
+          : current,
+      );
       return;
     }
   }, [isDzongkhaWorkspace]);
 
   const dzongkhaNeedsRealAuth =
     isDzongkhaWorkspace && (!hasRealSupabaseSession(session) || isDevBypassSession);
-  const effectiveRagActive =
-    ragActive || (isDzongkhaWorkspace && dzongkhaMode === 'library');
+  // Documents tool only — Dzongkha Chat uses direct LLM (deepseek-chat), not rag-chat.
+  const effectiveRagActive = ragActive;
 
   const showDzongkhaAuthMessage = useCallback(() => {
     const message =
-      'Dzongkha library needs a Supabase sign-in. In Supabase SQL Editor, run supabase/migrations/0002_confirm_test_users.sql, then sign out and sign in again.';
+      'Dzongkha needs a Supabase sign-in. In Supabase SQL Editor, run supabase/migrations/0002_confirm_test_users.sql, then sign out and sign in again.';
     if (Platform.OS === 'web') {
       alert(message);
       return;
@@ -775,6 +779,7 @@ export function ChatComposer({
     equationDisplayMode: mathDisplayMode,
     equationInputRef: mathInputRef,
     simpleChat,
+    uchenInput: isDzongkhaWorkspace,
   };
 
   const isWorkspace = subjectChipsMode === 'workspace' && !!subject;
@@ -797,8 +802,10 @@ export function ChatComposer({
 
   return (
     <View
+      pointerEvents="box-none"
       style={[
         styles.wrapper,
+        styles.wrapperFloating,
         useCard && styles.wrapperWorkspace,
         isWebShell && styles.wrapperWeb,
         {
@@ -806,8 +813,8 @@ export function ChatComposer({
             keyboardInset > 0
               ? Spacing.one
               : Math.max(insets.bottom, useCard ? Spacing.three : Spacing.two),
-          borderTopColor: useCard ? 'transparent' : theme.headerBorder,
-          backgroundColor: useCard ? 'transparent' : theme.background,
+          borderTopColor: 'transparent',
+          backgroundColor: 'transparent',
         },
       ]}>
       <View
@@ -1064,7 +1071,7 @@ const styles = StyleSheet.create({
   },
   wrapperFloating: {
     borderTopWidth: 0,
-    paddingHorizontal: 0,
+    backgroundColor: 'transparent',
   },
   wrapperCompact: {
     borderTopWidth: 0,

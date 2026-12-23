@@ -19,8 +19,10 @@ import { WebResultCard } from '@/components/research/web-result-card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { useEntitlements } from '@/context/entitlements-context';
 import { useResearchSearch } from '@/hooks/use-research-search';
 import { useTheme } from '@/hooks/use-theme';
+import { requireFeatureOrUpgrade } from '@/lib/prompt-upgrade';
 import { buildAiOverviewPrompt, buildAskAiPrompt, researchLibraryLabel } from '@/services/research';
 import type { ResearchDetail, ResearchResult, ResearchSource } from '@/types/research';
 
@@ -30,6 +32,7 @@ type ResearchScreenProps = {
 
 export function ResearchScreen({ onAskAi }: ResearchScreenProps) {
   const theme = useTheme();
+  const { canUse } = useEntitlements();
   const {
     query,
     setQuery,
@@ -46,17 +49,21 @@ export function ResearchScreen({ onAskAi }: ResearchScreenProps) {
   const [selected, setSelected] = useState<ResearchResult | null>(null);
 
   const handleSubmit = useCallback(() => {
+    if (!requireFeatureOrUpgrade(canUse, 'research')) return;
     setSelected(null);
     void search();
-  }, [search]);
+  }, [canUse, search]);
 
   const handleSourceChange = useCallback(
     (next: ResearchSource) => {
       setSource(next);
       setSelected(null);
-      if (query.trim()) void search(query, next);
+      if (query.trim()) {
+        if (!requireFeatureOrUpgrade(canUse, 'research')) return;
+        void search(query, next);
+      }
     },
-    [query, search, setSource],
+    [canUse, query, search, setSource],
   );
 
   const handleAskAi = useCallback(
@@ -73,10 +80,11 @@ export function ResearchScreen({ onAskAi }: ResearchScreenProps) {
 
   const handleTryExample = useCallback(
     (nextQuery: string, nextSource: ResearchSource) => {
+      if (!requireFeatureOrUpgrade(canUse, 'research')) return;
       setSelected(null);
       void search(nextQuery, nextSource);
     },
-    [search],
+    [canUse, search],
   );
 
   if (selected) {

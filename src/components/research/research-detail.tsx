@@ -201,7 +201,7 @@ export function ResearchDetailPanel({ result, onBack, onAskAi, onOpenRelated }: 
           style={({ pressed }) => [styles.backButton, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
           <SymbolView
             name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }}
-            size={16}
+            size={22}
             tintColor={theme.text}
             weight="semibold"
           />
@@ -405,10 +405,11 @@ const styles = StyleSheet.create({
   backButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     borderRadius: 12,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    minHeight: 44,
   },
   body: {
     paddingBottom: Spacing.six,

@@ -56,24 +56,16 @@ export function ComposerChip({
         isWeb && styles.chipWeb,
         kid && styles.chipKid,
         {
-          backgroundColor: isWeb
-            ? active
-              ? tint(iconColor, 0.12)
-              : hovered
-                ? tint(iconColor, 0.08)
-                : theme.backgroundElement
-            : active
-              ? tint(iconColor, 0.14)
-              : theme.backgroundElement,
-          borderColor: isWeb
-            ? active
-              ? tint(iconColor, 0.4)
-              : hovered
-                ? tint(iconColor, 0.22)
-                : 'transparent'
-            : active
-              ? tint(iconColor, 0.55)
-              : theme.composerBorder,
+          backgroundColor: active
+            ? tint(iconColor, isWeb ? 0.1 : 0.12)
+            : hovered
+              ? tint(iconColor, 0.06)
+              : 'transparent',
+          borderColor: active
+            ? tint(iconColor, isWeb ? 0.35 : 0.45)
+            : hovered
+              ? tint(iconColor, 0.2)
+              : 'transparent',
         },
         pressed && onPress && styles.pressed,
         disabled && styles.disabled,
@@ -83,7 +75,7 @@ export function ComposerChip({
           styles.iconWell,
           isWeb && styles.iconWellWeb,
           kid && styles.iconWellKid,
-          { backgroundColor: tint(iconColor, active ? 0.22 : 0.14) },
+          { backgroundColor: tint(iconColor, active ? 0.2 : 0.1) },
         ]}>
         <SymbolView
           name={icon}
@@ -115,11 +107,12 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingVertical: 5,
-    paddingLeft: 5,
+    gap: 6,
+    minHeight: 36,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 4,
+    paddingLeft: 4,
     paddingRight: 12,
     ...Platform.select({
       web: { cursor: 'pointer' },
@@ -135,7 +128,7 @@ const styles = StyleSheet.create({
   iconWell: {
     width: 26,
     height: 26,
-    borderRadius: 8,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -147,7 +140,7 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: 13,
     lineHeight: 18,
-    letterSpacing: 0.1,
+    letterSpacing: -0.1,
   },
   chipTextWeb: {
     fontSize: 12,

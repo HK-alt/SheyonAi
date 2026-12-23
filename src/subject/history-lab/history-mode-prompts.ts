@@ -2,9 +2,8 @@ import type { HistoryMode } from '@/types/chat';
 import type { SubjectPrompts } from '@/subject/subjects/types';
 import {
   HISTORY_DIAGRAM_ADDENDUM,
-  SUBJECT_DIAGRAM_ACCURACY_RULES,
-  SUBJECT_DIAGRAM_DESIGN_SYSTEM,
-  SUBJECT_DIAGRAM_HTML_CONTRACT,
+  SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES,
+  SUBJECT_DIAGRAM_IMAGE_CONTRACT,
 } from '@/subject/diagram-prompt';
 
 /**
@@ -20,17 +19,13 @@ Prefer: war timelines, dynasty successions, revolutions, Cold War phases, indepe
 Caption: "Generated timeline - teaching model; dates are approximate teaching markers."
 If the topic is unclear, build a World War I timeline (1914–1918) with major turning points and a theater toggle. Keep JS under 220 lines. Keep all prose outside the fence.`,
 
-  diagram: `The user selected Diagram mode. GENERATE a publication-quality history diagram now. Do not embed or link PhET or external libraries.
+  diagram: `The user selected Diagram mode. The server will turn your brief into a PNG history teaching diagram.
 ` +
-    SUBJECT_DIAGRAM_HTML_CONTRACT +
+    SUBJECT_DIAGRAM_IMAGE_CONTRACT +
     `
 
 ` +
-    SUBJECT_DIAGRAM_DESIGN_SYSTEM +
-    `
-
-` +
-    SUBJECT_DIAGRAM_ACCURACY_RULES +
+    SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES +
     `
 
 ` +

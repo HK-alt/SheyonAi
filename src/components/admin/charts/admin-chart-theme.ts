@@ -12,23 +12,23 @@ export type AppTheme = {
   accent: string;
 };
 
-/** Palette used for multi-series charts. */
+/** Cool series palette — no purple glow. */
 export const CHART_COLORS = [
-  '#2563EB', // blue
-  '#16A34A', // green
-  '#D97706', // amber
-  '#B91C1C', // red
-  '#7C3AED', // purple
-  '#0891B2', // cyan
-  '#EA580C', // orange
-  '#4B5563', // gray
+  '#3B82F6', // blue
+  '#34D399', // green
+  '#FBBF24', // amber
+  '#FB7185', // rose
+  '#38BDF8', // cyan
+  '#94A3B8', // slate
+  '#F59E0B', // gold
+  '#64748B', // gray
 ];
 
 /** Role-specific colors for doughnuts / pie. */
 export const ROLE_COLORS = {
-  admin: '#B91C1C',
-  teacher: '#D97706',
-  student: '#2563EB',
+  admin: '#FB7185',
+  teacher: '#FBBF24',
+  student: '#3B82F6',
 };
 
 /** Build Chart.js-compatible default options driven by the current theme. */

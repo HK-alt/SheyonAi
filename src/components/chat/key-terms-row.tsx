@@ -1,13 +1,17 @@
 import * as Clipboard from 'expo-clipboard';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Fonts, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type KeyTermsRowProps = {
   terms: string[];
 };
+
+function hasUchen(text: string): boolean {
+  return /[\u0F00-\u0FFF]/.test(text);
+}
 
 export function KeyTermsRow({ terms }: KeyTermsRowProps) {
   const theme = useTheme();
@@ -19,23 +23,34 @@ export function KeyTermsRow({ terms }: KeyTermsRowProps) {
         Key terms
       </ThemedText>
       <View style={styles.chips}>
-        {terms.map((term) => (
-          <Pressable
-            key={term}
-            onPress={() => {
-              void Clipboard.setStringAsync(term);
-            }}
-            style={({ pressed }) => [
-              styles.chip,
-              {
-                backgroundColor: theme.accentMuted,
-                borderColor: theme.composerBorder,
-                opacity: pressed ? 0.7 : 1,
-              },
-            ]}>
-            <ThemedText style={[styles.chipText, { color: theme.accent }]}>{term}</ThemedText>
-          </Pressable>
-        ))}
+        {terms.map((term) => {
+          const uchen = hasUchen(term);
+          return (
+            <Pressable
+              key={term}
+              onPress={() => {
+                void Clipboard.setStringAsync(term);
+              }}
+              style={({ pressed }) => [
+                styles.chip,
+                uchen && styles.chipUchen,
+                {
+                  backgroundColor: theme.accentMuted,
+                  borderColor: theme.composerBorder,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}>
+              <ThemedText
+                style={[
+                  styles.chipText,
+                  uchen && styles.chipTextUchen,
+                  { color: theme.accent },
+                ]}>
+                {term}
+              </ThemedText>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -62,10 +77,26 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingVertical: 4,
     paddingHorizontal: 10,
+    overflow: 'visible',
+  },
+  chipUchen: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
   chipText: {
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '600',
+  },
+  chipTextUchen: {
+    fontSize: 16,
+    lineHeight: 30,
+    overflow: 'visible',
+    fontFamily: Fonts.uchen,
+    letterSpacing: 0,
+    ...Platform.select({
+      android: { includeFontPadding: true },
+      default: {},
+    }),
   },
 });

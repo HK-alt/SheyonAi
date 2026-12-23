@@ -204,7 +204,7 @@ export function PresentationFullscreenModal({
             accessibilityLabel={showNotes ? 'Hide speaker notes' : 'Show speaker notes'}>
             <SymbolView
               name={{ ios: 'note.text', android: 'sticky_note_2', web: 'sticky_note_2' }}
-              size={14}
+              size={18}
               tintColor={showNotes ? ACCENT : '#CBD5E1'}
               weight="medium"
             />
@@ -227,7 +227,7 @@ export function PresentationFullscreenModal({
             accessibilityLabel="Download PowerPoint">
             <SymbolView
               name={{ ios: 'arrow.down.doc.fill', android: 'download', web: 'download' }}
-              size={16}
+              size={18}
               tintColor="#FFFFFF"
               weight="medium"
             />
@@ -299,11 +299,13 @@ const styles = StyleSheet.create({
   },
   deckTitle: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 17,
+    lineHeight: 22,
     fontWeight: '700',
   },
   deckTitleCompact: {
-    fontSize: 13,
+    fontSize: 15,
+    lineHeight: 20,
   },
   counter: {
     color: 'rgba(255,255,255,0.55)',

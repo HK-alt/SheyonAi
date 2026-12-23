@@ -56,7 +56,7 @@ export function CustomTabList(props: TabListProps) {
     <View {...props} style={styles.tabListContainer}>
       <ThemedView type="backgroundElement" style={styles.innerContainer}>
         <View style={styles.brand}>
-          <BrandLogo size={22} rounded={6} />
+          <BrandLogo size={28} rounded={8} />
           <ThemedText type="smallBold" style={styles.brandText}>
             Sheyon Ai
           </ThemedText>
@@ -106,6 +106,9 @@ const styles = StyleSheet.create({
   },
   brandText: {
     marginRight: 0,
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.3,
   },
   pressed: {
     opacity: 0.7,

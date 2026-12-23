@@ -5,6 +5,26 @@
  * supabase/functions/deepseek-chat/index.ts
  */
 
+/** Contract for Diagram mode — DeepSeek returns a brief; the server renders a PNG via OpenAI. */
+export const SUBJECT_DIAGRAM_IMAGE_CONTRACT = `The app will generate a real PNG teaching diagram from your brief. Do NOT write HTML, SVG, Markdown drawings, ASCII art, or mermaid.
+Write one short intro sentence (plain text, outside any fence), then exactly one \`\`\`json fence with this object:
+{"title":"Short figure title","imagePrompt":"Detailed image-generation prompt for a flat educational textbook diagram"}
+Rules for imagePrompt:
+- Name the exact figure and learning goal in the first sentence.
+- List every structure/label that must appear (4–12 clear labels with correct scientific names).
+- Specify arrow directions / flow / process order where relevant.
+- State the view when anatomical (e.g. anterior, sagittal section).
+- Style: flat educational textbook illustration, clean white background, high-contrast ink labels, thin leader lines, teal/blue accents, no photorealism, no 3D render, no watermark, no logo, no cartoon characters, no emoji.
+- Keep imagePrompt under 700 characters (shorter prompts cost less). Prefer concrete labels over long prose. Keep all prose outside the fence.`;
+
+export const SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES = `ACCURACY RULES (verify before output — accuracy over decoration):
+- Use standard nomenclature: correct spelling, Latin anatomical terms, SI units, IUPAC symbols, accepted historical dates.
+- Every arrow must show the correct direction of flow (blood, nerve signal, energy, causation, material, process stage order).
+- Anatomical left/right = patient's left/right; state the view in imagePrompt.
+- Do not invent structures, pathways, or labels you are uncertain about — omit them rather than guess.
+- Spatial relationships and proportions must match standard textbook references.`;
+
+/** Kept for Lab (Simulate) / HTML modes that still generate inline SVG pages. */
 export const SUBJECT_DIAGRAM_HTML_CONTRACT = `Write one short intro sentence, then exactly one \`\`\`html fence with a complete document (<!DOCTYPE html>).
 CRITICAL: fence language MUST be html. All SVG inside <body>. No external scripts, CDNs, or images — all CSS and JS inline.
 Footer caption exactly: "Generated teaching figure — simplified model."
@@ -19,7 +39,7 @@ export const SUBJECT_DIAGRAM_DESIGN_SYSTEM = `DIAGRAM DESIGN SYSTEM (publication
 - Layout: use a multi-panel layout (macro overview left, process/detail right) when the topic has two levels of scale; min-height ~560px; static SVG preferred over JS animation for pure diagrams.
 - Accessibility: ≥4.5:1 contrast ratio for all text on their background fill; no emoji; no watermarks; no photorealistic imagery.`;
 
-/** Mandatory scientific-accuracy checklist appended to every generated (HTML) diagram prompt. */
+/** @deprecated Prefer SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES for Diagram mode. Kept for Lab HTML. */
 export const SUBJECT_DIAGRAM_ACCURACY_RULES = `ACCURACY RULES (verify before output — accuracy over decoration):
 - Use standard nomenclature: correct spelling, Latin anatomical terms, SI units, IUPAC symbols, accepted historical dates.
 - Every arrow must show the correct direction of flow (blood, nerve signal, energy, causation, material, process stage order).
@@ -27,24 +47,18 @@ export const SUBJECT_DIAGRAM_ACCURACY_RULES = `ACCURACY RULES (verify before out
 - Do not invent structures, pathways, or labels you are uncertain about — omit or mark approximate regions with a dashed outline and a short note.
 - Spatial relationships and proportions must match standard textbook references even in stylized flat SVG (relative size, adjacency, layer order).
 - Include a "Key structures" sidebar (4–8 items) when the figure has ≥4 labels — each with an accurate one-line teaching note.
-- Prefer verified app paths over invented geometry: biology catalog JSON (PATH A), Anatomy/Molecule/Field 3D modes, or Map mode for real places.`;
+- Prefer verified app paths over invented geometry: Anatomy/Molecule/Field 3D modes, or Map mode for real places.`;
 
-/** Strong catalog-first guidance for biology Diagram PATH A. */
-export const BIOLOGY_DIAGRAM_CATALOG_PRIORITY = `CATALOG PRIORITY (most accurate path): Before generating HTML, check if the topic matches a catalog figure — catalog SVG is pre-verified and always preferred over generated HTML.
-kidney = whole kidney organ; nephron = tubule/glomerulus pathway; animal_cell = organelles; mitosis = cell-division stages; heart_flow = chambers + major vessels; food_web = ecosystem trophic levels; photosynthesis = chloroplast + light/dark reactions; neuron_synapse = neuron + synapse; digestive_tract = GI organs; respiratory_system = airways + alveoli.
-If the user names specific structures to label, include them in labels[] with accurate teaching details.`;
-
-/** Biology PATH B (generated HTML, not catalog JSON). */
-export const BIOLOGY_DIAGRAM_ADDENDUM = `Subject focus — biology / medical: prefer multi-panel layout (organism/organ overview left; organelle/process detail right); represent molecules as colored labeled circles (CO₂, H₂O, O₂, glucose, ATP) with directional arrows; use biology greens (#166534 dark, #16a34a mid) for living structures and teal (#0f766e) arrows for flow. Distinguish artery (red toward organ) vs vein (blue away); oxygenated vs deoxygenated blood where relevant. Footer caption for biology/medical figures exactly: "Generated teaching figure — simplified model, not a clinical illustration."`;
+export const BIOLOGY_DIAGRAM_ADDENDUM = `Subject focus — biology / medical: prefer multi-panel layout (organism/organ overview left; organelle/process detail right); represent molecules as colored labeled circles (CO₂, H₂O, O₂, glucose, ATP) with directional arrows; use biology greens for living structures and teal arrows for flow. Distinguish artery (red toward organ) vs vein (blue away); oxygenated vs deoxygenated blood where relevant. Never claim a diagnosis, clinical scan, or photo of a real patient. Caption idea: "Generated teaching figure — simplified model, not a clinical illustration."`;
 
 export const PHYSICS_DIAGRAM_ADDENDUM = `Subject focus — physics: prefer free-body diagrams (labeled force vectors with correct origin and direction, dashed auxiliary construction lines, SI units on all values), circuit schematics (standard IEC/IEEE symbols, labeled nodes, correct series/parallel topology), or ray optics diagrams (principal axis, focal points, image arrows with correct real/virtual). Force vectors must originate from the correct body surface. Default fallback: free-body diagram of a block on an incline with weight, normal force, and friction vectors.`;
 
-export const CHEMISTRY_DIAGRAM_ADDENDUM = `Subject focus — chemistry: prefer Lewis dot structures (correct electron pairs, octet rule, formal charges shown), curved-arrow reaction mechanisms (electrons move correctly), or labeled cross-section lab apparatus. Bond angles and hybridization must be chemically correct (e.g. H₂O bent ~104.5°, CH₄ tetrahedral). PERIODIC TABLE RULE: never build a full 118-element interactive app — if the topic is periodic trends draw ONLY periods 1–3 (H through Ar) as a static SVG/CSS grid with every cell filled (number + symbol + name), or draw a labeled trend-arrow diagram across those rows. No search UI, no 118-element arrays. Default fallback: Lewis structure of water with lone pairs.`;
+export const CHEMISTRY_DIAGRAM_ADDENDUM = `Subject focus — chemistry: prefer Lewis dot structures (correct electron pairs, octet rule, formal charges shown), curved-arrow reaction mechanisms (electrons move correctly), or labeled cross-section lab apparatus. Bond angles and hybridization must be chemically correct (e.g. H₂O bent ~104.5°, CH₄ tetrahedral). PERIODIC TABLE RULE: never draw a full 118-element table — if the topic is periodic trends draw ONLY periods 1–3 (H through Ar) as a static labeled grid, or draw a labeled trend-arrow diagram across those rows. Default fallback: Lewis structure of water with lone pairs.`;
 
-export const GEOGRAPHY_DIAGRAM_ADDENDUM = `Subject focus — geography: prefer process cycle diagrams (water cycle, rock cycle, carbon cycle) with correctly ordered stages, cross-section landforms (accurate plate boundary types: constructive/destructive/conservative), or urban/rural land-use concentric ring diagrams. Use directional arrows for flows; earth-tone accents (land green #166534, water blue #1e40af, rock brown #92400e). For real place boundaries use Map mode — do not invent coastlines in Diagram mode. Default fallback: the water cycle with evaporation, condensation, precipitation, and surface runoff.`;
+export const GEOGRAPHY_DIAGRAM_ADDENDUM = `Subject focus — geography: prefer process cycle diagrams (water cycle, rock cycle, carbon cycle) with correctly ordered stages, cross-section landforms (accurate plate boundary types: constructive/destructive/conservative), or urban/rural land-use concentric ring diagrams. Use directional arrows for flows; earth-tone accents (land green, water blue, rock brown). For real place boundaries use Map mode — do not invent coastlines in Diagram mode. Default fallback: the water cycle with evaporation, condensation, precipitation, and surface runoff.`;
 
 export const HISTORY_DIAGRAM_ADDENDUM = `Subject focus — history: prefer cause-and-effect chain diagrams (rounded-rect nodes with verified dates, weighted directional arrows for significance), social/feudal pyramid diagrams (correct hierarchy order), alliance web graphs (actors as circles, relations as labeled edges), or colonial trade triangle diagrams. Dates must be historically accepted approximations — mark uncertain dates with "c." prefix. Label actors, dates, and historical significance clearly. Default fallback: the long-term and short-term causes of World War I with labeled arrows.`;
 
-export const ENGLISH_DIAGRAM_ADDENDUM = `Subject focus — English / literature: prefer Freytag pyramid diagrams (five labeled stage panels with example text), rhetorical triangle (ethos/pathos/logos), character relationship webs (labeled directed edges), or plot arc stage maps. Use soft tonal fills for stage panels (violet-50 #f5f3ff, sky-50 #f0f9ff, emerald-50 #ecfdf5). Default fallback: Freytag's dramatic pyramid with five labeled stages.`;
+export const ENGLISH_DIAGRAM_ADDENDUM = `Subject focus — English / literature: prefer Freytag pyramid diagrams (five labeled stage panels with example text), rhetorical triangle (ethos/pathos/logos), character relationship webs (labeled directed edges), or plot arc stage maps. Use soft tonal fills for stage panels. Default fallback: Freytag's dramatic pyramid with five labeled stages.`;
 
-export const DZONGKHA_DIAGRAM_ADDENDUM = `Subject focus — Dzongkha grammar: use S-O-V node diagrams only; each node is a rounded rect (stroke #0f766e, fill #f0fdf4, border-radius 8px) with the Uchen token centred (16px) and romanization as a sub-label (11px, color #64748b) below; left-to-right connecting arrows (#0f766e); completed sentence displayed below the node row.`;
+export const DZONGKHA_DIAGRAM_ADDENDUM = `Subject focus — Dzongkha grammar: use S-O-V node diagrams only; each node is a rounded rect with the Uchen token centred and romanization as a sub-label below; left-to-right connecting arrows; completed sentence displayed below the node row. Use ONLY verified seed lexicon tokens.`;

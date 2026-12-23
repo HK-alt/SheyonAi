@@ -37,7 +37,7 @@ export function KidReadAloudBar({
       <View style={styles.left}>
         <ThemedText style={styles.emoji}>🔊</ThemedText>
         <View style={styles.copy}>
-          <ThemedText type="smallBold" style={{ color: theme.text }}>
+          <ThemedText type="smallBold" style={[styles.title, { color: theme.text }]}>
             Read aloud
           </ThemedText>
           <ThemedText themeColor="textSecondary" style={styles.caption}>
@@ -59,7 +59,7 @@ export function KidReadAloudBar({
             ]}>
             <SymbolView
               name={{ ios: 'stop.fill', android: 'stop', web: 'stop' }}
-              size={16}
+              size={18}
               tintColor={theme.text}
             />
             <ThemedText type="smallBold" style={{ color: theme.text }}>
@@ -80,7 +80,7 @@ export function KidReadAloudBar({
             ]}>
             <SymbolView
               name={{ ios: 'speaker.wave.2.fill', android: 'volume_up', web: 'volume_up' }}
-              size={16}
+              size={18}
               tintColor={theme.text}
             />
             <ThemedText type="smallBold" style={{ color: theme.text }}>
@@ -144,6 +144,11 @@ const styles = StyleSheet.create({
     gap: 1,
     flexShrink: 1,
   },
+  title: {
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.2,
+  },
   caption: {
     fontSize: 12,
     lineHeight: 16,
@@ -160,11 +165,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.two,
     paddingVertical: 8,
     borderRadius: 14,
-    minHeight: 40,
+    minHeight: 44,
   },
   toggle: {
     minWidth: 56,
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: Spacing.three,
     borderRadius: 14,
     borderWidth: 1,

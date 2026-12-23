@@ -13,11 +13,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useEntitlements } from '@/context/entitlements-context';
 import { useTheme } from '@/hooks/use-theme';
 import {
   HOMEWORK_INTENT_META,
   type HomeworkIntent,
 } from '@/lib/homework-intent';
+import { requireFeatureOrUpgrade } from '@/lib/prompt-upgrade';
 import type { PendingAttachment } from '@/types/chat';
 
 export type CameraCapture = Omit<PendingAttachment, 'id'>;
@@ -89,6 +91,7 @@ function WebcamFeed({
 export function CameraScreen({ onUsePhoto }: CameraScreenProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { canUse } = useEntitlements();
   const isWeb = Platform.OS === 'web';
   const [preview, setPreview] = useState<CameraCapture | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,6 +99,15 @@ export function CameraScreen({ onUsePhoto }: CameraScreenProps) {
   const [webcamStream, setWebcamStream] = useState<MediaStream | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const videoRef = useRef<WebcamVideoNode | null>(null);
+
+  const handleUsePhoto = useCallback(
+    (intent: HomeworkIntent) => {
+      if (!preview) return;
+      if (!requireFeatureOrUpgrade(canUse, 'vision')) return;
+      onUsePhoto(preview, intent);
+    },
+    [canUse, onUsePhoto, preview],
+  );
 
   useEffect(() => {
     return () => stopStream(webcamStream);
@@ -265,17 +277,17 @@ export function CameraScreen({ onUsePhoto }: CameraScreenProps) {
             intent="solve"
             theme={theme}
             accent
-            onPress={() => onUsePhoto(preview, 'solve')}
+            onPress={() => handleUsePhoto('solve')}
           />
           <IntentButton
             intent="explain"
             theme={theme}
-            onPress={() => onUsePhoto(preview, 'explain')}
+            onPress={() => handleUsePhoto('explain')}
           />
           <IntentButton
             intent="check"
             theme={theme}
-            onPress={() => onUsePhoto(preview, 'check')}
+            onPress={() => handleUsePhoto('check')}
           />
         </View>
 

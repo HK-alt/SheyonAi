@@ -14,7 +14,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-export type HomeTab = 'chat' | 'camera' | 'research';
+export type HomeTab = 'chat' | 'camera' | 'images' | 'library' | 'research';
 
 type HomeTabBarProps = {
   active: HomeTab;
@@ -65,6 +65,20 @@ const BASE_TABS = [
     },
   },
   {
+    id: 'images' as const,
+    label: 'Images',
+    icon: {
+      ios: 'photo.on.rectangle' as const,
+      android: 'image' as const,
+      web: 'image' as const,
+    },
+    iconActive: {
+      ios: 'photo.on.rectangle.fill' as const,
+      android: 'image' as const,
+      web: 'image' as const,
+    },
+  },
+  {
     id: 'research' as const,
     label: 'Research',
     icon: {
@@ -99,7 +113,10 @@ function BrandIconButton({
       accessibilityLabel={accessibilityLabel}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         styles.brandIconButton,
-        { backgroundColor: hovered ? theme.backgroundElement : 'transparent' },
+        {
+          backgroundColor: hovered ? theme.backgroundSelected : theme.backgroundElement,
+          borderColor: theme.headerBorder,
+        },
         pressed && styles.pressed,
       ]}>
       {children}
@@ -148,7 +165,11 @@ export function HomeTabBar({
   }
 
   return (
-    <Animated.View style={[collapseStyle, { pointerEvents: visible ? 'auto' : 'none' }]}>
+    <Animated.View
+      style={[
+        collapseStyle,
+        { backgroundColor: theme.background, pointerEvents: visible ? 'auto' : 'none' },
+      ]}>
       <View
         onLayout={(event) => {
           const next = event.nativeEvent.layout.height;
@@ -161,7 +182,7 @@ export function HomeTabBar({
           isWeb && styles.containerWeb,
           showBrandRow && styles.containerWithBrand,
           {
-            paddingTop: insets.top + (showBrandRow ? (isWeb ? 6 : 4) : isWeb ? 10 : 8),
+            paddingTop: insets.top + (showBrandRow ? (isWeb ? 8 : 6) : isWeb ? 10 : 8),
             borderBottomColor: theme.headerBorder,
             backgroundColor: theme.background,
             zIndex: 2,
@@ -172,14 +193,14 @@ export function HomeTabBar({
             <BrandIconButton onPress={onOpenDrawer} accessibilityLabel="Open conversations">
               <SymbolView
                 name={{ ios: 'line.3.horizontal', android: 'menu', web: 'menu' }}
-                size={18}
-                weight="medium"
+                size={20}
+                weight="semibold"
                 tintColor={theme.text}
               />
             </BrandIconButton>
 
             <View style={styles.brandTitleWrap}>
-              <BrandLogo size={22} rounded={6} />
+              <BrandLogo size={22} rounded={7} />
               <ThemedText type="smallBold" style={styles.brandTitle} numberOfLines={1}>
                 SheyonAI
               </ThemedText>
@@ -188,8 +209,8 @@ export function HomeTabBar({
             <BrandIconButton onPress={onNewChat} accessibilityLabel="Start new chat">
               <SymbolView
                 name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
-                size={17}
-                weight="medium"
+                size={18}
+                weight="semibold"
                 tintColor={theme.text}
               />
             </BrandIconButton>
@@ -206,16 +227,14 @@ export function HomeTabBar({
           ]}>
           {BASE_TABS.map((tab) => {
             const selected = active === tab.id;
-            const label = tab.label;
             const tint = selected ? theme.text : theme.textSecondary;
-            const iconTint = selected ? theme.accent : theme.textSecondary;
 
             return (
               <Pressable
                 key={tab.id}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
-                accessibilityLabel={label}
+                accessibilityLabel={tab.label}
                 hitSlop={4}
                 onPress={() => onChange(tab.id)}
                 style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
@@ -228,8 +247,8 @@ export function HomeTabBar({
                 <View style={styles.tabContent}>
                   <SymbolView
                     name={selected ? tab.iconActive : tab.icon}
-                    size={isWeb ? 15 : 16}
-                    tintColor={iconTint}
+                    size={16}
+                    tintColor={tint}
                     weight={selected ? 'semibold' : 'medium'}
                   />
                   <ThemedText
@@ -243,7 +262,7 @@ export function HomeTabBar({
                       },
                     ]}
                     numberOfLines={1}>
-                    {label}
+                    {tab.label}
                   </ThemedText>
                 </View>
                 <View
@@ -251,7 +270,7 @@ export function HomeTabBar({
                     styles.indicator,
                     showBrandRow && styles.indicatorCompact,
                     {
-                      backgroundColor: selected ? theme.accent : 'transparent',
+                      backgroundColor: selected ? theme.text : 'transparent',
                     },
                   ]}
                 />
@@ -287,14 +306,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     width: '100%',
-    minHeight: 36,
+    minHeight: 44,
     gap: Spacing.two,
-    marginBottom: 2,
+    marginBottom: 0,
   },
   brandIconButton: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({
@@ -310,9 +330,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   brandTitle: {
-    fontSize: 16,
-    lineHeight: 20,
-    letterSpacing: -0.2,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   tabList: {
     flexDirection: 'row',
@@ -322,7 +343,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   tabListWeb: {
-    maxWidth: 480,
+    maxWidth: 560,
   },
   tabListCompact: {
     maxWidth: '100%',
@@ -331,9 +352,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: 10,
-    paddingBottom: 10,
-    minHeight: 42,
+    paddingTop: 8,
+    paddingBottom: 8,
+    minHeight: 40,
     ...Platform.select({
       web: { cursor: 'pointer' },
     }),
@@ -344,29 +365,29 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   tabCompact: {
-    paddingTop: 8,
-    paddingBottom: 9,
-    minHeight: 38,
+    paddingTop: 6,
+    paddingBottom: 6,
+    minHeight: 36,
   },
   tabContent: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    minHeight: 18,
+    minHeight: 20,
   },
   label: {
     fontSize: 13,
-    lineHeight: 17,
+    lineHeight: 16,
     letterSpacing: -0.15,
   },
   labelWeb: {
-    fontSize: 13.5,
+    fontSize: 14,
     lineHeight: 18,
     letterSpacing: -0.2,
   },
   labelCompact: {
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 16,
     letterSpacing: -0.1,
   },

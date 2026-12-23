@@ -43,4 +43,6 @@ export type ComposerVariantProps = {
   equationInputRef?: Ref<MathComposerHandle>;
   /** Kindergarten: text + send only (no attach/voice). */
   simpleChat?: boolean;
+  /** Dzongkha workspace: Uchen font and taller line height in the composer. */
+  uchenInput?: boolean;
 };

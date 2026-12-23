@@ -17,6 +17,8 @@ export const Colors = {
     textSecondary: '#6B6B76',
     userBubble: '#111111',
     userBubbleText: '#ffffff',
+    assistantBubble: '#FFFFFF',
+    assistantBubbleBorder: '#E3E3E8',
     composerBackground: '#ffffff',
     composerBorder: '#E3E3E8',
     suggestionChip: '#F3F4F6',
@@ -56,6 +58,8 @@ export const Colors = {
     textSecondary: '#9B9BA4',
     userBubble: '#F5F5F7',
     userBubbleText: '#111111',
+    assistantBubble: '#1E1E22',
+    assistantBubbleBorder: '#3A3A40',
     composerBackground: '#222226',
     composerBorder: '#3A3A40',
     suggestionChip: '#222226',
@@ -99,6 +103,8 @@ export const WebColorOverrides = {
     textSecondary: '#6F6D68',
     userBubble: '#1A1915',
     userBubbleText: '#F7F6F3',
+    assistantBubble: '#FFFFFF',
+    assistantBubbleBorder: '#E4E2DC',
     composerBackground: '#FFFFFF',
     composerBorder: '#E4E2DC',
     suggestionChip: '#EFEDE8',
@@ -125,6 +131,8 @@ export const WebColorOverrides = {
     textSecondary: '#A39E96',
     userBubble: '#F4F1EA',
     userBubbleText: '#1C1B1A',
+    assistantBubble: '#252321',
+    assistantBubbleBorder: '#2E2C2A',
     composerBackground: '#232220',
     composerBorder: '#2E2C2A',
     suggestionChip: '#232220',
@@ -146,6 +154,26 @@ export const WebColorOverrides = {
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
+/** Dzongkha reading-card colors. Other subjects keep `Colors` / `WebColorOverrides`. */
+export const DzongkhaPalette = {
+  light: {
+    paper: '#FFFCF7',
+    paperBorder: '#E6DFD2',
+    rail: '#C4A046',
+    ink: '#1A1612',
+    chip: '#F4EFE6',
+    chipBorder: '#E0D6C6',
+  },
+  dark: {
+    paper: '#24211C',
+    paperBorder: '#3A342C',
+    rail: '#D4B45A',
+    ink: '#F6F1E8',
+    chip: '#2C2822',
+    chipBorder: '#3F392F',
+  },
+} as const;
+
 export const Fonts = Platform.select({
   ios: {
     /** iOS `UIFontDescriptorSystemDesignDefault` */
@@ -156,18 +184,28 @@ export const Fonts = Platform.select({
     rounded: 'ui-rounded',
     /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
+    /** Loaded Noto Serif Tibetan faces */
+    uchen: 'NotoSerifTibetan',
+    uchenMedium: 'NotoSerifTibetan-Medium',
+    uchenBold: 'NotoSerifTibetan-Bold',
   },
   default: {
     sans: 'normal',
     serif: 'serif',
     rounded: 'normal',
     mono: 'monospace',
+    uchen: 'NotoSerifTibetan',
+    uchenMedium: 'NotoSerifTibetan-Medium',
+    uchenBold: 'NotoSerifTibetan-Bold',
   },
   web: {
     sans: 'var(--font-display)',
     serif: 'var(--font-serif)',
     rounded: 'var(--font-rounded)',
     mono: 'var(--font-mono)',
+    uchen: 'var(--font-uchen)',
+    uchenMedium: 'var(--font-uchen)',
+    uchenBold: 'var(--font-uchen)',
   },
 });
 

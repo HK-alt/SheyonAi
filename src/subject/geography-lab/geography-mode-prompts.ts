@@ -3,9 +3,8 @@ import type { SubjectPrompts } from '@/subject/subjects/types';
 import { SCIENCE_GRAPH_JSON_CONTRACT } from '@/subject/science-graph/graph-prompt';
 import {
   GEOGRAPHY_DIAGRAM_ADDENDUM,
-  SUBJECT_DIAGRAM_ACCURACY_RULES,
-  SUBJECT_DIAGRAM_DESIGN_SYSTEM,
-  SUBJECT_DIAGRAM_HTML_CONTRACT,
+  SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES,
+  SUBJECT_DIAGRAM_IMAGE_CONTRACT,
 } from '@/subject/diagram-prompt';
 
 /**
@@ -18,17 +17,13 @@ Prefer: temperature vs latitude, rainfall by month (bar), population growth, urb
 Always include insights; annotations when thresholds matter. If unclear, use chartType "bar" for monthly rainfall (≥12 points) with insights.
 ` + SCIENCE_GRAPH_JSON_CONTRACT,
 
-  diagram: `The user selected Diagram mode. GENERATE a publication-quality geography diagram now. Do not embed or link PhET or external libraries.
+  diagram: `The user selected Diagram mode. The server will turn your brief into a PNG geography teaching diagram.
 ` +
-    SUBJECT_DIAGRAM_HTML_CONTRACT +
+    SUBJECT_DIAGRAM_IMAGE_CONTRACT +
     `
 
 ` +
-    SUBJECT_DIAGRAM_DESIGN_SYSTEM +
-    `
-
-` +
-    SUBJECT_DIAGRAM_ACCURACY_RULES +
+    SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES +
     `
 
 ` +

@@ -17,11 +17,17 @@ import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Fonts, Spacing } from '@/constants/theme';
 import { useAppSettings } from '@/context/app-settings-context';
 import { useTheme } from '@/hooks/use-theme';
+import { hasUchen } from '@/subject/dzongkha-lab/uchen-text';
 
-function composerInputBounds(compact: boolean) {
+function composerInputBounds(compact: boolean, uchenInput = false) {
+  if (uchenInput) {
+    if (compact) return { min: 44, max: 120 };
+    if (Platform.OS === 'web') return { min: 52, max: 180 };
+    return { min: 50, max: 150 };
+  }
   if (compact) return { min: 34, max: 80 };
   if (Platform.OS === 'web') return { min: 42, max: 160 };
   return { min: 40, max: 120 };
@@ -197,6 +203,8 @@ type ComposerTextInputProps = {
   onSelectionChange?: (selection: { start: number; end: number }) => void;
   /** Web: Enter sends; Shift+Enter inserts a newline. */
   onEnterSubmit?: () => void;
+  /** Dzongkha workspace: apply Uchen type only when the draft contains Tibetan script. */
+  uchenInput?: boolean;
 };
 
 export function ComposerTextInput({
@@ -207,12 +215,14 @@ export function ComposerTextInput({
   selection,
   onSelectionChange,
   onEnterSubmit,
+  uchenInput = false,
 }: ComposerTextInputProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const { sendOnEnter } = useAppSettings();
-  const { min: minHeight, max: maxHeight } = composerInputBounds(compact);
+  const useUchenInput = uchenInput && hasUchen(value);
+  const { min: minHeight, max: maxHeight } = composerInputBounds(compact, useUchenInput);
   const [inputHeight, setInputHeight] = useState(minHeight);
   const [expanded, setExpanded] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -236,8 +246,12 @@ export function ComposerTextInput({
     : Math.min(Math.max(280, windowHeight * 0.45), windowHeight * 0.7);
 
   useEffect(() => {
-    if (!value.trim()) setInputHeight(minHeight);
-  }, [value, minHeight]);
+    if (!value.trim()) {
+      setInputHeight(minHeight);
+      return;
+    }
+    setInputHeight((height) => Math.max(minHeight, Math.min(maxHeight, height)));
+  }, [value, minHeight, maxHeight]);
 
   useEffect(() => {
     if (!expanded || Platform.OS !== 'web') return;
@@ -423,6 +437,7 @@ export function ComposerTextInput({
           compact ? styles.inputCompact : styles.input,
           Platform.OS === 'web' && styles.inputWeb,
           offerExpand && styles.inputWithExpand,
+          useUchenInput && styles.inputUchen,
           {
             color: theme.text,
             height: inputHeight,
@@ -591,6 +606,7 @@ export function ComposerTextInput({
               style={[
                 styles.expandInput,
                 Platform.OS === 'web' && styles.expandInputWeb,
+                useUchenInput && styles.inputUchen,
                 {
                   color: theme.text,
                   backgroundColor: theme.background,
@@ -794,6 +810,13 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     paddingVertical: 10,
     outlineStyle: 'none' as unknown as undefined,
+  },
+  inputUchen: {
+    fontFamily: Fonts.uchen,
+    fontSize: 18,
+    lineHeight: 36,
+    letterSpacing: 0,
+    paddingVertical: 8,
   },
   inputWithExpand: {
     paddingRight: 28,

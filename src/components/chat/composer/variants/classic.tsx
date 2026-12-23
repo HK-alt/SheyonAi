@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { AttachmentPreview } from '@/components/chat/composer/attachment-preview';
 import {
@@ -9,7 +9,6 @@ import {
 } from '@/components/chat/composer/composer-controls';
 import type { ComposerVariantProps } from '@/components/chat/composer/types';
 import { VoiceInputButton } from '@/components/chat/composer/voice-input-button';
-import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export function ClassicComposer(props: ComposerVariantProps) {
@@ -25,13 +24,18 @@ export function ClassicComposer(props: ComposerVariantProps) {
       <View
         style={[
           styles.inputRow,
-          { backgroundColor: theme.composerBackground, borderColor: theme.composerBorder },
+          {
+            backgroundColor: theme.composerBackground,
+            borderColor: theme.composerBorder,
+            ...(Platform.OS !== 'web' ? { shadowColor: theme.composerShadow } : null),
+          },
         ]}>
         {!simpleChat ? <AttachButton onPress={props.onOpenAttachmentSheet} /> : null}
         <ComposerTextInput
           value={props.text}
           onChangeText={props.setText}
           placeholder={props.inputPlaceholder}
+          uchenInput={props.uchenInput}
           onEnterSubmit={props.onPrimaryPress}
         />
         {!simpleChat ? (
@@ -60,12 +64,23 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    borderRadius: 24,
+    borderRadius: 26,
     borderWidth: 1,
-    paddingLeft: Spacing.two,
-    paddingRight: Spacing.one,
-    paddingVertical: Spacing.one,
-    gap: Spacing.one,
-    minHeight: 48,
+    paddingLeft: 6,
+    paddingRight: 6,
+    paddingVertical: 6,
+    gap: 4,
+    minHeight: 52,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 10px 28px rgba(17, 17, 17, 0.07)',
+      },
+      default: {
+        elevation: 4,
+        shadowOpacity: 0.1,
+        shadowRadius: 14,
+        shadowOffset: { width: 0, height: 4 },
+      },
+    }),
   },
 });

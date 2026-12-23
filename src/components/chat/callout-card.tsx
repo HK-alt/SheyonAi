@@ -52,7 +52,8 @@ export function CalloutCard({ kind, children }: CalloutCardProps) {
 const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
-    overflow: 'hidden',
+    // visible so Dzongkha vowel marks in tip/note body are not clipped
+    overflow: 'visible',
     borderWidth: 1,
     borderRadius: 14,
     marginVertical: Spacing.two,
@@ -62,13 +63,16 @@ const styles = StyleSheet.create({
   },
   rail: {
     width: 4,
+    borderTopLeftRadius: 14,
+    borderBottomLeftRadius: 14,
   },
   body: {
     flex: 1,
     minWidth: 0,
-    paddingVertical: 10,
+    paddingVertical: 14,
     paddingHorizontal: 12,
-    gap: 4,
+    gap: 6,
+    overflow: 'visible',
   },
   kicker: {
     fontSize: 11,

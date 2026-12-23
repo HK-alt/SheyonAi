@@ -7,6 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "sheyonai",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#ffffff",
     "ios": {
       "icon": "./assets/images/icon.png",
       "infoPlist": {
@@ -23,7 +24,7 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "softwareKeyboardLayoutMode": "pan",
+      "softwareKeyboardLayoutMode": "resize",
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.CAMERA",
@@ -33,11 +34,18 @@
       "package": "com.anonymous.SheyonAi"
     },
     "web": {
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
-      "expo-router",
+      [
+        "expo-router",
+        {
+          "asyncRoutes": {
+            "web": false
+          }
+        }
+      ],
       [
         "expo-splash-screen",
         {
@@ -66,7 +74,14 @@
       "expo-web-browser",
       "expo-sharing",
       "expo-asset",
-      "expo-status-bar"
+      [
+        "expo-status-bar",
+        {
+          "hidden": true,
+          "style": "dark"
+        }
+      ],
+      "expo-system-ui"
     ],
     "experiments": {
       "typedRoutes": true,

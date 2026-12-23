@@ -1,7 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { SymbolView } from 'expo-symbols';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
@@ -10,10 +9,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { CameraCapture } from '@/components/camera/camera-screen';
+import { CameraScreen, type CameraCapture } from '@/components/camera/camera-screen';
+import { ChatScreen } from '@/components/chat/chat-screen';
 import { ConversationDrawer } from '@/components/chat/conversation-drawer';
 import { ConversationSidebar } from '@/components/chat/conversation-sidebar';
+import { ImageGenerationScreen } from '@/components/images/image-generation-screen';
 import { HomeTabBar, type HomeTab } from '@/components/research/home-tab-bar';
+import { ResearchScreen } from '@/components/research/research-screen';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { useAppSettings } from '@/context/app-settings-context';
@@ -22,29 +24,10 @@ import { useTheme } from '@/hooks/use-theme';
 import type { HomeworkIntent } from '@/lib/homework-intent';
 import { isKindergartenSimpleChat } from '@/lib/learning-level';
 
-const ChatScreen = lazy(() =>
-  import('@/components/chat/chat-screen').then((mod) => ({ default: mod.ChatScreen })),
-);
-const CameraScreen = lazy(() =>
-  import('@/components/camera/camera-screen').then((mod) => ({ default: mod.CameraScreen })),
-);
-const ResearchScreen = lazy(() =>
-  import('@/components/research/research-screen').then((mod) => ({ default: mod.ResearchScreen })),
-);
-
 type CameraDraft = {
   capture: CameraCapture;
   intent: HomeworkIntent;
 };
-
-function TabFallback() {
-  const theme = useTheme();
-  return (
-    <View style={[styles.tabFallback, { backgroundColor: theme.background }]}>
-      <ActivityIndicator color={theme.accent} />
-    </View>
-  );
-}
 
 export default function HomeScreen() {
   const theme = useTheme();
@@ -78,6 +61,21 @@ export default function HomeScreen() {
     setActiveTab('chat');
   }, []);
 
+  const handleUseGeneratedImage = useCallback(
+    (payload: { localUri: string; mimeType: string; name: string; prompt: string }) => {
+      // Seed chat with the signed image URL in markdown (no re-upload needed).
+      const figureLine = payload.localUri
+        ? `![Generated figure](${payload.localUri})\n\n`
+        : '';
+      const ask = payload.prompt
+        ? `Help me study this figure: ${payload.prompt}`
+        : 'Help me study this figure.';
+      setResearchDraft(`${figureLine}${ask}`);
+      setActiveTab('chat');
+    },
+    [],
+  );
+
   const handleTabChange = useCallback(
     (tab: HomeTab) => {
       if (simpleChat && tab !== 'chat') return;
@@ -100,6 +98,12 @@ export default function HomeScreen() {
 
   const handleActivateConversation = useCallback(() => {
     setActiveTab('chat');
+    setDrawerOpen(false);
+  }, []);
+
+  const handleOpenLibrary = useCallback(() => {
+    setChatChromeVisible(true);
+    setActiveTab('library');
     setDrawerOpen(false);
   }, []);
 
@@ -136,6 +140,8 @@ export default function HomeScreen() {
           collapsed={sidebarCollapsed}
           onToggleCollapsed={toggleSidebarCollapsed}
           onActivateConversation={() => setActiveTab('chat')}
+          onOpenLibrary={handleOpenLibrary}
+          libraryActive={activeTab === 'library'}
         />
       ) : null}
       <View style={styles.mainColumn}>
@@ -161,7 +167,7 @@ export default function HomeScreen() {
             ]}>
             <SymbolView
               name={{ ios: 'info.circle.fill', android: 'info', web: 'info' }}
-              size={18}
+              size={20}
               tintColor={theme.accent}
             />
             <ThemedText style={[styles.developmentNoticeText, { color: theme.accent }]}>
@@ -178,7 +184,8 @@ export default function HomeScreen() {
               ]}>
               <SymbolView
                 name={{ ios: 'xmark', android: 'close', web: 'close' }}
-                size={18}
+                size={20}
+                weight="semibold"
                 tintColor={theme.accent}
               />
             </Pressable>
@@ -187,32 +194,37 @@ export default function HomeScreen() {
         {fullscreenChat ? (
           <View style={{ height: insets.top, backgroundColor: theme.background }} />
         ) : null}
-        <Suspense fallback={<TabFallback />}>
-          {simpleChat || activeTab === 'chat' ? (
-            <ChatScreen
-              nestedHeader
-              hidePersistentSidebar={persistentSidebar}
-              hideHomeChrome={!persistentSidebar}
-              seedText={simpleChat ? null : researchDraft}
-              onSeedTextConsumed={() => setResearchDraft(null)}
-              seedAttachment={simpleChat ? null : (cameraDraft?.capture ?? null)}
-              seedHomeworkIntent={simpleChat ? null : (cameraDraft?.intent ?? null)}
-              onSeedAttachmentConsumed={() => setCameraDraft(null)}
-              onOpenResearch={simpleChat ? undefined : () => setActiveTab('research')}
-              onChromeVisibilityChange={setChatChromeVisible}
-            />
-          ) : activeTab === 'camera' ? (
-            <CameraScreen onUsePhoto={handleCameraPhoto} />
-          ) : (
-            <ResearchScreen onAskAi={handleAskAi} />
-          )}
-        </Suspense>
+        {simpleChat || activeTab === 'chat' ? (
+          <ChatScreen
+            nestedHeader
+            hidePersistentSidebar={persistentSidebar}
+            hideHomeChrome={!persistentSidebar}
+            seedText={simpleChat ? null : researchDraft}
+            onSeedTextConsumed={() => setResearchDraft(null)}
+            seedAttachment={simpleChat ? null : (cameraDraft?.capture ?? null)}
+            seedHomeworkIntent={simpleChat ? null : (cameraDraft?.intent ?? null)}
+            onSeedAttachmentConsumed={() => setCameraDraft(null)}
+            onOpenResearch={simpleChat ? undefined : () => setActiveTab('research')}
+            onChromeVisibilityChange={setChatChromeVisible}
+          />
+        ) : activeTab === 'camera' ? (
+          <CameraScreen onUsePhoto={handleCameraPhoto} />
+        ) : activeTab === 'images' || activeTab === 'library' ? (
+          <ImageGenerationScreen
+            mode={activeTab === 'library' ? 'library' : 'explore'}
+            onUseInChat={handleUseGeneratedImage}
+          />
+        ) : (
+          <ResearchScreen onAskAi={handleAskAi} />
+        )}
       </View>
       {!persistentSidebar ? (
         <ConversationDrawer
           visible={drawerOpen}
           onClose={() => setDrawerOpen(false)}
           onActivateConversation={handleActivateConversation}
+          onOpenLibrary={handleOpenLibrary}
+          libraryActive={activeTab === 'library'}
         />
       ) : null}
     </ThemedView>
@@ -232,11 +244,6 @@ const styles = StyleSheet.create({
     minHeight: 0,
     overflow: 'hidden',
   },
-  tabFallback: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   developmentNotice: {
     minHeight: 44,
     paddingHorizontal: 16,
@@ -252,7 +259,10 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   dismissNoticeButton: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     ...Platform.select({
       web: {
         cursor: 'pointer',

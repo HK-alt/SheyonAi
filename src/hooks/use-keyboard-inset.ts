@@ -1,11 +1,30 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, LayoutAnimation, Platform, type KeyboardEvent } from 'react-native';
+import {
+  Dimensions,
+  Keyboard,
+  LayoutAnimation,
+  Platform,
+  type KeyboardEvent,
+} from 'react-native';
 
 /** Ignore URL-bar collapse and other small viewport jitter. */
-export const MIN_WEB_KEYBOARD_INSET = 80;
+export const MIN_WEB_KEYBOARD_INSET = 60;
 
 function insetFromEvent(event: KeyboardEvent) {
-  return Math.max(0, Math.round(event.endCoordinates.height));
+  const { height, screenY } = event.endCoordinates;
+  const reported = Math.max(0, Math.round(height));
+  // Also derive from window / screen bottom — some Android edge-to-edge builds
+  // report height as 0 while screenY is still valid.
+  if (typeof screenY === 'number' && Number.isFinite(screenY)) {
+    const windowHeight = Dimensions.get('window').height;
+    const screenHeight = Dimensions.get('screen').height;
+    const fromWindow = Math.max(0, Math.round(windowHeight - screenY));
+    const fromScreen = Math.max(0, Math.round(screenHeight - screenY));
+    // Prefer the larger reliable signal; screenY against screen is more stable
+    // when the window has not resized yet.
+    return Math.max(reported, fromWindow, fromScreen);
+  }
+  return reported;
 }
 
 /**
@@ -18,7 +37,15 @@ export function measureWebKeyboardInset(
 ): number {
   const fromInner = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
   const fromBaseline = Math.max(0, baselineHeight - viewport.height - viewport.offsetTop);
-  const covered = Math.round(Math.max(fromInner, fromBaseline));
+  // layoutViewport can shrink with the keyboard on some mobile browsers;
+  // also compare against the largest seen document/client height.
+  const docHeight = Math.max(
+    baselineHeight,
+    document.documentElement?.clientHeight ?? 0,
+    window.screen?.height ?? 0,
+  );
+  const fromDoc = Math.max(0, docHeight - viewport.height - viewport.offsetTop);
+  const covered = Math.round(Math.max(fromInner, fromBaseline, fromDoc));
   return covered < MIN_WEB_KEYBOARD_INSET ? 0 : covered;
 }
 
@@ -128,13 +155,23 @@ export function useKeyboardInset() {
       setInset(0);
     };
 
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillChangeFrame' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const show = Keyboard.addListener(showEvent, apply);
-    const hide = Keyboard.addListener(hideEvent, clear);
+    const subscriptions =
+      Platform.OS === 'ios'
+        ? [
+            Keyboard.addListener('keyboardWillChangeFrame', apply),
+            Keyboard.addListener('keyboardWillHide', clear),
+          ]
+        : [
+            // Edge-to-edge Android: listen to both will/did when available so
+            // the dock lifts as soon as the keyboard frame is known.
+            Keyboard.addListener('keyboardDidShow', apply),
+            Keyboard.addListener('keyboardDidHide', clear),
+            Keyboard.addListener('keyboardWillShow', apply),
+            Keyboard.addListener('keyboardWillHide', clear),
+          ];
+
     return () => {
-      show.remove();
-      hide.remove();
+      subscriptions.forEach((sub) => sub.remove());
     };
   }, []);
 

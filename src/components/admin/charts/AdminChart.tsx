@@ -6,7 +6,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
+import { useAdminTheme } from '@/hooks/use-admin-theme';
 import { CHART_COLORS } from './admin-chart-theme';
 
 export interface ChartDataset {
@@ -24,7 +24,6 @@ interface BaseChartProps {
 }
 
 function NativeBarFallback({ labels, datasets, height = 180 }: BaseChartProps) {
-  const theme = useTheme();
   const firstDataset = datasets[0];
   if (!firstDataset) return null;
   const max = Math.max(...firstDataset.data, 1);
@@ -49,11 +48,15 @@ function NativeBarFallback({ labels, datasets, height = 180 }: BaseChartProps) {
         ))}
       </View>
       <View style={fallbackStyles.axis}>
-        <ThemedText style={fallbackStyles.axisLabel}>{labels[0]}</ThemedText>
+        <ThemedText style={fallbackStyles.axisLabel} themeColor="textSecondary">
+          {labels[0]}
+        </ThemedText>
         <ThemedText style={fallbackStyles.axisLabel} themeColor="textSecondary">
           {firstDataset.label}
         </ThemedText>
-        <ThemedText style={fallbackStyles.axisLabel}>{labels[labels.length - 1]}</ThemedText>
+        <ThemedText style={fallbackStyles.axisLabel} themeColor="textSecondary">
+          {labels[labels.length - 1]}
+        </ThemedText>
       </View>
     </View>
   );
@@ -82,7 +85,6 @@ const fallbackStyles = StyleSheet.create({
   },
   axisLabel: {
     fontSize: 10,
-    color: '#888',
   },
 });
 
@@ -106,7 +108,7 @@ interface DoughnutChartProps {
 }
 
 export function AdminDoughnutChart({ segments, showLegend = true }: DoughnutChartProps) {
-  const theme = useTheme();
+  const theme = useAdminTheme();
   const total = segments.reduce((s, seg) => s + seg.value, 0);
 
   return (

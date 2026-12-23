@@ -49,7 +49,7 @@ export function TutorLevelHeaderButton({ level, onPress, disabled }: TutorLevelH
       </ThemedText>
       <SymbolView
         name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }}
-        size={14}
+        size={18}
         weight="semibold"
         tintColor={Platform.OS === 'web' ? theme.textSecondary : theme.accent}
       />
@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    height: 32,
+    height: 40,
     paddingLeft: 12,
     paddingRight: 8,
     borderRadius: 16,
@@ -159,7 +159,7 @@ const styles = StyleSheet.create({
     maxWidth: 168,
   },
   triggerWeb: {
-    height: 30,
+    height: 36,
     paddingLeft: 10,
     paddingRight: 8,
     borderRadius: 8,
@@ -169,8 +169,8 @@ const styles = StyleSheet.create({
     }),
   },
   triggerLabel: {
-    fontSize: 13,
-    lineHeight: 16,
+    fontSize: 14,
+    lineHeight: 18,
     fontWeight: '600',
     flexShrink: 1,
   },

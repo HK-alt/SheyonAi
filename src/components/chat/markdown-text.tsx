@@ -73,45 +73,50 @@ function needsInlineFormatting(text: string): boolean {
   return /\*\*|\*(?!\*)|`|==/.test(text) || /^---+\s*/.test(text);
 }
 
-function importantHighlightStyle(theme: Theme): TextStyle {
+function importantHighlightStyle(theme: Theme, uchenSafe = false): TextStyle {
   return {
     fontWeight: '700',
     color: theme.accent,
     backgroundColor: theme.accentMuted,
     borderRadius: 4,
-    overflow: 'hidden',
+    // Never clip — Tibetan/Dzongkha vowel marks extend above/below the em box.
+    overflow: 'visible',
+    ...(uchenSafe ? { lineHeight: 46 } : null),
     ...Platform.select({
       web: {
         display: 'inline',
-        paddingLeft: 4,
-        paddingRight: 4,
-        paddingTop: 1,
-        paddingBottom: 1,
+        paddingLeft: 5,
+        paddingRight: 5,
+        paddingTop: uchenSafe ? 6 : 3,
+        paddingBottom: uchenSafe ? 6 : 3,
       },
       default: {
-        paddingHorizontal: 3,
+        paddingHorizontal: 4,
+        paddingVertical: uchenSafe ? 4 : 2,
       },
     }),
   };
 }
 
-function markHighlightStyle(theme: Theme): TextStyle {
+function markHighlightStyle(theme: Theme, uchenSafe = false): TextStyle {
   return {
     fontWeight: '700',
     color: theme.proseHeading,
     backgroundColor: withAlpha('#F59E0B', 0.28),
     borderRadius: 4,
-    overflow: 'hidden',
+    overflow: 'visible',
+    ...(uchenSafe ? { lineHeight: 46 } : null),
     ...Platform.select({
       web: {
         display: 'inline',
-        paddingLeft: 4,
-        paddingRight: 4,
-        paddingTop: 1,
-        paddingBottom: 1,
+        paddingLeft: 5,
+        paddingRight: 5,
+        paddingTop: uchenSafe ? 6 : 3,
+        paddingBottom: uchenSafe ? 6 : 3,
       },
       default: {
-        paddingHorizontal: 3,
+        paddingHorizontal: 4,
+        paddingVertical: uchenSafe ? 4 : 2,
       },
     }),
   };
@@ -296,17 +301,18 @@ function StreamingTail({
         {
           color: theme.accent,
           borderRadius: 4,
-          overflow: 'hidden',
+          overflow: 'visible',
           ...Platform.select({
             web: {
               display: 'inline',
-              paddingLeft: 4,
-              paddingRight: 4,
-              paddingTop: 1,
-              paddingBottom: 1,
+              paddingLeft: 5,
+              paddingRight: 5,
+              paddingTop: 3,
+              paddingBottom: 3,
             },
             default: {
-              paddingHorizontal: 3,
+              paddingHorizontal: 4,
+              paddingVertical: 2,
             },
           }),
         },
@@ -359,13 +365,14 @@ function renderFormattedInlineText(
     }
 
     const token = match[0];
+    const tokenHasUchen = /[\u0F00-\u0FFF]/.test(token);
     if (token.startsWith('**')) {
       nodes.push(
         <Text
           key={`${key}-b-${partIndex++}`}
           style={[
             baseStyle,
-            textColor ? { fontWeight: '700' } : importantHighlightStyle(theme),
+            textColor ? { fontWeight: '700' } : importantHighlightStyle(theme, tokenHasUchen),
           ]}>
           {token.slice(2, -2)}
         </Text>,
@@ -374,7 +381,10 @@ function renderFormattedInlineText(
       nodes.push(
         <Text
           key={`${key}-m-${partIndex++}`}
-          style={[baseStyle, textColor ? { fontWeight: '700' } : markHighlightStyle(theme)]}>
+          style={[
+            baseStyle,
+            textColor ? { fontWeight: '700' } : markHighlightStyle(theme, tokenHasUchen),
+          ]}>
           {token.slice(2, -2)}
         </Text>,
       );
@@ -808,75 +818,111 @@ function createTableRules(theme: Theme, stableKey: typeof buildStableKey): Rende
 // Markdown styles
 // ---------------------------------------------------------------------------
 
-function createMarkdownStyles(theme: Theme, textColor?: string, kidMode = false) {
-  const bodyColor = textColor ?? theme.proseBody;
-  const headingColor = textColor ?? theme.proseHeading;
-  const bodySize = kidMode ? 19 : 16;
-  const bodyLine = kidMode ? 28 : 24;
+function createMarkdownStyles(
+  theme: Theme,
+  textColor?: string,
+  kidMode = false,
+  uchenMode = false,
+) {
+  const useUchen = uchenMode && !kidMode;
+  const bodyColor = textColor ?? (useUchen ? theme.text : theme.proseBody);
+  const headingColor = textColor ?? (useUchen ? theme.text : theme.proseHeading);
+  const bodySize = kidMode ? 19 : useUchen ? 22 : 16;
+  // Tibetan stacks need extra em height so vowel marks are not clipped.
+  const bodyLine = kidMode ? 28 : useUchen ? 46 : 24;
+  const leftAlign = kidMode || useUchen;
+  const uchenFont = useUchen && Fonts?.uchen ? { fontFamily: Fonts.uchen } : null;
+  const uchenBoldFont =
+    useUchen && Fonts?.uchenBold ? { fontFamily: Fonts.uchenBold } : uchenFont;
 
   return StyleSheet.create({
     body: {
       color: bodyColor,
       fontSize: bodySize,
       lineHeight: bodyLine,
+      ...uchenFont,
+      ...(useUchen
+        ? {
+            overflow: 'visible' as const,
+            letterSpacing: 0,
+            ...Platform.select({
+              android: { includeFontPadding: true },
+              default: {},
+            }),
+          }
+        : null),
     },
     paragraph: {
       marginTop: 0,
-      marginBottom: Spacing.two,
-      textAlign: kidMode ? 'left' : 'justify',
+      marginBottom: useUchen ? Spacing.three : Spacing.two,
+      textAlign: leftAlign ? 'left' : 'justify',
       width: '100%',
       alignSelf: 'stretch',
+      ...uchenFont,
+      ...(useUchen ? { overflow: 'visible' as const, paddingVertical: 2 } : null),
     },
     heading1: {
       color: headingColor,
-      fontSize: kidMode ? 26 : 24,
-      lineHeight: kidMode ? 34 : 32,
+      fontSize: kidMode ? 26 : useUchen ? 28 : 24,
+      lineHeight: kidMode ? 34 : useUchen ? 52 : 32,
       fontWeight: '700',
-      letterSpacing: -0.4,
-      marginBottom: Spacing.two,
+      letterSpacing: useUchen ? 0 : -0.4,
+      marginBottom: useUchen ? Spacing.three : Spacing.two,
+      ...(useUchen ? uchenBoldFont : null),
+      ...(useUchen ? { overflow: 'visible' as const, paddingVertical: 4 } : null),
     },
     heading2: {
       color: headingColor,
-      fontSize: kidMode ? 22 : 20,
-      lineHeight: kidMode ? 30 : 28,
+      fontSize: kidMode ? 22 : useUchen ? 25 : 20,
+      lineHeight: kidMode ? 30 : useUchen ? 48 : 28,
       fontWeight: '700',
-      letterSpacing: -0.2,
-      marginBottom: Spacing.two,
+      letterSpacing: useUchen ? 0 : -0.2,
+      marginBottom: useUchen ? Spacing.three : Spacing.two,
+      ...(useUchen ? uchenBoldFont : null),
+      ...(useUchen ? { overflow: 'visible' as const, paddingVertical: 4 } : null),
     },
     heading3: {
       color: headingColor,
-      fontSize: kidMode ? 20 : 18,
-      lineHeight: kidMode ? 28 : 26,
+      fontSize: kidMode ? 20 : useUchen ? 23 : 18,
+      lineHeight: kidMode ? 28 : useUchen ? 46 : 26,
       fontWeight: '700',
-      marginBottom: Spacing.one,
+      marginBottom: useUchen ? Spacing.two : Spacing.one,
+      ...(useUchen ? uchenBoldFont : null),
+      ...(useUchen ? { overflow: 'visible' as const, paddingVertical: 3 } : null),
     },
     heading4: {
       color: headingColor,
-      fontSize: 17,
-      lineHeight: 24,
+      fontSize: useUchen ? 22 : 17,
+      lineHeight: useUchen ? 44 : 24,
       fontWeight: '600',
-      marginBottom: Spacing.one,
+      marginBottom: useUchen ? Spacing.two : Spacing.one,
+      ...(useUchen ? uchenBoldFont : null),
+      ...(useUchen ? { overflow: 'visible' as const, paddingVertical: 2 } : null),
     },
     heading5: {
       color: headingColor,
-      fontSize: 16,
-      lineHeight: 22,
+      fontSize: useUchen ? 20 : 16,
+      lineHeight: useUchen ? 40 : 22,
       fontWeight: '600',
       marginBottom: Spacing.one,
+      ...(useUchen ? uchenBoldFont : null),
+      ...(useUchen ? { overflow: 'visible' as const } : null),
     },
     heading6: {
       color: headingColor,
-      fontSize: 15,
-      lineHeight: 22,
+      fontSize: useUchen ? 19 : 15,
+      lineHeight: useUchen ? 38 : 22,
       fontWeight: '600',
       marginBottom: Spacing.one,
+      ...(useUchen ? uchenBoldFont : null),
+      ...(useUchen ? { overflow: 'visible' as const } : null),
     },
     strong: textColor
       ? {
           fontWeight: '700',
           color: headingColor,
         }
-      : importantHighlightStyle(theme),
+      : importantHighlightStyle(theme, useUchen),
     em: {
       fontStyle: 'italic',
       color: bodyColor,
@@ -894,7 +940,9 @@ function createMarkdownStyles(theme: Theme, textColor?: string, kidMode = false)
     }),
     text: {
       color: bodyColor,
-      ...(!textColor ? { textAlign: 'justify' as const } : null),
+      ...(!textColor && !useUchen ? { textAlign: 'justify' as const } : null),
+      ...(useUchen ? { textAlign: 'left' as const } : null),
+      ...uchenFont,
       ...Platform.select({
         web: { display: 'inline' as const },
         default: { flexShrink: 1, minWidth: 0 },
@@ -938,16 +986,16 @@ function createMarkdownStyles(theme: Theme, textColor?: string, kidMode = false)
       marginLeft: 0,
       marginRight: Spacing.two,
       color: theme.accent,
-      lineHeight: 24,
-      fontSize: 16,
+      lineHeight: useUchen ? 46 : 24,
+      fontSize: useUchen ? 22 : 16,
     },
     ordered_list_icon: {
       marginLeft: 0,
       marginRight: Spacing.two,
       color: theme.accent,
-      lineHeight: 24,
-      fontSize: 16,
-      minWidth: 20,
+      lineHeight: useUchen ? 46 : 24,
+      fontSize: useUchen ? 22 : 16,
+      minWidth: useUchen ? 28 : 20,
     },
     bullet_list_content: {
       flex: 1,
@@ -1036,6 +1084,8 @@ type MarkdownTextProps = {
   isStreaming?: boolean;
   /** Kindergarten: larger body text. */
   kidMode?: boolean;
+  /** Dzongkha/Uchen: larger type, left align, Tibetan font stack. */
+  uchenMode?: boolean;
 };
 
 function renderMixedText(
@@ -1088,6 +1138,7 @@ function createMathRules(
   getIsStreaming: () => boolean,
   getContent: () => string,
   theme: Theme,
+  getUchenMode: () => boolean = () => false,
 ): RenderRules {
   return {
     body: (node, children, _parentNodes, styles) => (
@@ -1153,17 +1204,24 @@ function createMathRules(
     },
     paragraph: (node, children, parentNodes, styles) => {
       const isUserProse = Boolean(getTextColor());
+      const isUchen = getUchenMode();
+      const leftAlign = isUserProse || isUchen;
       const paragraphStyle = [
         styles._VIEW_SAFE_paragraph,
         wrapperStyles.paragraph,
-        isUserProse ? { textAlign: 'left' as const } : null,
+        leftAlign ? { textAlign: 'left' as const } : null,
       ];
       if (Platform.OS === 'web') {
+        const dataSet = isUserProse
+          ? null
+          : isUchen
+            ? ({ dataSet: { md: 'paragraph', uchen: 'true' } } as object)
+            : ({ dataSet: { md: 'paragraph' } } as object);
         return (
           <View
             key={buildStableKey(node, parentNodes)}
             style={paragraphStyle}
-            {...(!isUserProse ? ({ dataSet: { md: 'paragraph' } } as object) : null)}>
+            {...(dataSet ?? {})}>
             {children}
           </View>
         );
@@ -1281,12 +1339,20 @@ function createMathRules(
   };
 }
 
-export function MarkdownText({ content, textColor, isStreaming = false, kidMode = false }: MarkdownTextProps) {
+export function MarkdownText({
+  content,
+  textColor,
+  isStreaming = false,
+  kidMode = false,
+  uchenMode = false,
+}: MarkdownTextProps) {
   const theme = useTheme();
   const textColorRef = useRef(textColor);
   textColorRef.current = textColor;
   const isStreamingRef = useRef(isStreaming);
   isStreamingRef.current = isStreaming;
+  const uchenModeRef = useRef(uchenMode && !kidMode);
+  uchenModeRef.current = uchenMode && !kidMode;
 
   const processedContent = useMemo(
     () => preprocessMarkdown(content, { isStreaming }),
@@ -1295,8 +1361,8 @@ export function MarkdownText({ content, textColor, isStreaming = false, kidMode 
   const contentRef = useRef(processedContent);
   contentRef.current = processedContent;
   const mdStyles = useMemo(
-    () => createMarkdownStyles(theme, textColor, kidMode),
-    [theme, textColor, kidMode],
+    () => createMarkdownStyles(theme, textColor, kidMode, uchenMode),
+    [theme, textColor, kidMode, uchenMode],
   );
   const markdownit = useMemo(() => createMarkdownItWithMath(), []);
   const mathOccurrenceRef = useRef(0);
@@ -1337,6 +1403,7 @@ export function MarkdownText({ content, textColor, isStreaming = false, kidMode 
         () => isStreamingRef.current,
         () => contentRef.current,
         theme,
+        () => uchenModeRef.current,
       ),
       ...createTableRules(theme, buildStableKey),
     };

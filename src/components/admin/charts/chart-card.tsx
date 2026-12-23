@@ -4,9 +4,10 @@
  */
 import type { ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
+import Animated, { Easing, FadeIn } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
+import { useAdminTheme } from '@/hooks/use-admin-theme';
 
 interface ChartCardProps {
   title: string;
@@ -17,19 +18,23 @@ interface ChartCardProps {
 }
 
 export function ChartCard({ title, subtitle, actions, children, noPadding }: ChartCardProps) {
-  const theme = useTheme();
+  const theme = useAdminTheme();
   return (
-    <View
+    <Animated.View
+      entering={FadeIn.duration(420).delay(80).easing(Easing.out(Easing.cubic))}
       style={[
         cardStyles.card,
         {
-          backgroundColor: theme.composerBackground,
-          borderColor: theme.headerBorder,
+          backgroundColor: theme.surface,
+          borderColor: theme.border,
+          ...Platform.select({ web: { boxShadow: theme.cardShadow } }),
         },
       ]}>
       <View style={cardStyles.header}>
         <View style={cardStyles.titleGroup}>
-          <ThemedText style={cardStyles.title}>{title.toUpperCase()}</ThemedText>
+          <ThemedText style={[cardStyles.title, { color: theme.textSecondary }]}>
+            {title.toUpperCase()}
+          </ThemedText>
           {subtitle ? (
             <ThemedText style={cardStyles.subtitle} themeColor="textSecondary">
               {subtitle}
@@ -39,16 +44,16 @@ export function ChartCard({ title, subtitle, actions, children, noPadding }: Cha
         {actions ? <View style={cardStyles.actions}>{actions}</View> : null}
       </View>
       <View style={noPadding ? undefined : cardStyles.body}>{children}</View>
-    </View>
+    </Animated.View>
   );
 }
 
 const cardStyles = StyleSheet.create({
   card: {
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-    ...Platform.select({ web: { boxShadow: '0 1px 4px rgba(0,0,0,0.05)' } }),
+    flex: 1,
   },
   header: {
     flexDirection: 'row',
@@ -63,7 +68,6 @@ const cardStyles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.8,
-    color: '#888',
   },
   subtitle: {
     fontSize: 12,

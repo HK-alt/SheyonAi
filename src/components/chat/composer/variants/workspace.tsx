@@ -52,6 +52,7 @@ export function WorkspaceComposer({ accentColor, ...props }: WorkspaceComposerPr
             onChangeText={props.setText}
             placeholder={props.inputPlaceholder}
             compact
+            uchenInput={props.uchenInput}
             onEnterSubmit={props.onPrimaryPress}
           />
         )}

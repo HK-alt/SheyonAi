@@ -1,7 +1,7 @@
 import { ComposerChip } from '@/components/chat/composer/composer-chip';
 import type { DzongkhaMode } from '@/types/chat';
 
-const LIBRARY_COLOR = '#CA8A04';
+const CHAT_COLOR = '#CA8A04';
 const VOCAB_COLOR = '#DB2777';
 const DIAGRAM_COLOR = '#7C3AED';
 const SIM_COLOR = '#2563EB';
@@ -13,17 +13,17 @@ type DzongkhaLabChipsProps = {
   disabled?: boolean;
 };
 
-/** Always keeps one Dzongkha mode selected (Library = RAG; others = HTML labs). */
+/** Always keeps one Dzongkha mode selected (Chat = direct LLM; others = HTML labs). */
 export function DzongkhaLabChips({ activeMode, onSelect, disabled }: DzongkhaLabChipsProps) {
   return (
     <>
       <ComposerChip
-        label="Library"
-        icon={{ ios: 'books.vertical.fill', android: 'menu_book', web: 'menu_book' }}
-        iconColor={LIBRARY_COLOR}
-        active={activeMode === 'library'}
+        label="Chat"
+        icon={{ ios: 'bubble.left.and.bubble.right.fill', android: 'chat', web: 'chat' }}
+        iconColor={CHAT_COLOR}
+        active={activeMode === 'chat'}
         disabled={disabled}
-        onPress={() => onSelect('library')}
+        onPress={() => onSelect('chat')}
       />
       <ComposerChip
         label="Vocab"

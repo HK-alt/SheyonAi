@@ -32,13 +32,23 @@ type ConversationDrawerProps = {
   visible: boolean;
   onClose: () => void;
   onActivateConversation?: () => void;
+  onOpenLibrary?: () => void;
+  libraryActive?: boolean;
 };
 
-export function ConversationDrawer({ visible, onClose, onActivateConversation }: ConversationDrawerProps) {
+export function ConversationDrawer({
+  visible,
+  onClose,
+  onActivateConversation,
+  onOpenLibrary,
+  libraryActive,
+}: ConversationDrawerProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const drawerWidth = Math.min(width * 0.88, SIDEBAR_WIDTH + 16);
+  // Native mobile: full-screen side nav. Web overlay keeps a partial panel.
+  const fullscreen = Platform.OS !== 'web';
+  const drawerWidth = fullscreen ? width : Math.min(width * 0.88, SIDEBAR_WIDTH + 16);
 
   const [mounted, setMounted] = useState(visible);
   const progress = useSharedValue(0);
@@ -85,11 +95,12 @@ export function ConversationDrawer({ visible, onClose, onActivateConversation }:
         <Animated.View
           style={[
             styles.panel,
+            fullscreen && styles.panelFullscreen,
             {
               width: drawerWidth,
               backgroundColor: theme.drawerBackground,
               paddingTop: insets.top + Spacing.one,
-              borderRightColor: theme.headerBorder,
+              borderRightColor: fullscreen ? 'transparent' : theme.headerBorder,
             },
             panelStyle,
           ]}>
@@ -97,6 +108,8 @@ export function ConversationDrawer({ visible, onClose, onActivateConversation }:
             variant="overlay"
             onRequestClose={onClose}
             onActivateConversation={onActivateConversation}
+            onOpenLibrary={onOpenLibrary}
+            libraryActive={libraryActive}
           />
         </Animated.View>
       </GestureDetector>
@@ -131,5 +144,13 @@ const styles = StyleSheet.create({
         boxShadow: '12px 0 40px rgba(0,0,0,0.22)',
       },
     }),
+  },
+  panelFullscreen: {
+    borderRightWidth: 0,
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
+    elevation: 0,
+    shadowOpacity: 0,
+    shadowRadius: 0,
   },
 });

@@ -3,9 +3,8 @@ import type { SubjectPrompts } from '../subjects/types';
 import { SCIENCE_GRAPH_JSON_CONTRACT } from '@/subject/science-graph/graph-prompt';
 import {
   CHEMISTRY_DIAGRAM_ADDENDUM,
-  SUBJECT_DIAGRAM_ACCURACY_RULES,
-  SUBJECT_DIAGRAM_DESIGN_SYSTEM,
-  SUBJECT_DIAGRAM_HTML_CONTRACT,
+  SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES,
+  SUBJECT_DIAGRAM_IMAGE_CONTRACT,
 } from '@/subject/diagram-prompt';
 
 /**
@@ -17,17 +16,13 @@ export const CHEMISTRY_MODE_PROMPTS: Record<ChemistryMode, string> = {
 Prefer titration curves (pH vs volume), rate vs concentration, reaction energy profiles, or solubility curves.
 Always include annotations (e.g. equivalence point) + insights. If unclear, emit a titration line/area series with ≥48 points and labeled axes.
 ` + SCIENCE_GRAPH_JSON_CONTRACT,
-  diagram: `The user selected Diagram mode. GENERATE a publication-quality chemistry diagram now. Do not embed or link PhET or external libraries.
+  diagram: `The user selected Diagram mode. The server will turn your brief into a PNG chemistry teaching diagram.
 ` +
-    SUBJECT_DIAGRAM_HTML_CONTRACT +
+    SUBJECT_DIAGRAM_IMAGE_CONTRACT +
     `
 
 ` +
-    SUBJECT_DIAGRAM_DESIGN_SYSTEM +
-    `
-
-` +
-    SUBJECT_DIAGRAM_ACCURACY_RULES +
+    SUBJECT_DIAGRAM_IMAGE_ACCURACY_RULES +
     `
 
 ` +

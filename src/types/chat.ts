@@ -28,8 +28,10 @@ export type Message = {
   websitePreview?: boolean;
   /** True when this assistant message is Anatomy JSON for the GLTF viewer. */
   biologyAnatomy?: boolean;
-  /** True when this assistant message is Diagram JSON for the curated SVG catalog. */
+  /** True when this assistant message is Diagram JSON for the curated SVG catalog (legacy). */
   biologyDiagram?: boolean;
+  /** True when this assistant message is a generated Diagram PNG (OpenAI image). */
+  diagramImage?: boolean;
   /** True when this assistant message is Graph/Timeline JSON for the D3 viewer. */
   scienceGraph?: boolean;
   /** True when this assistant message is Tools D3 tree-viz JSON. */
@@ -113,8 +115,8 @@ export type HistoryMode = 'timeline' | 'diagram' | 'sim' | 'map';
 /** English workspace: essay workshop, diagram, practice lab, or literary map. */
 export type EnglishMode = 'essay' | 'diagram' | 'sim' | 'map';
 
-/** Dzongkha workspace: library RAG, vocab, diagram, practice lab, or Bhutan map. */
-export type DzongkhaMode = 'library' | 'vocab' | 'diagram' | 'sim' | 'map';
+/** Dzongkha workspace: direct AI chat/translate, vocab, diagram, practice lab, or Bhutan map. */
+export type DzongkhaMode = 'chat' | 'vocab' | 'diagram' | 'sim' | 'map';
 
 export type SendMessagePayload = {
   text: string;
@@ -151,7 +153,7 @@ export type SendMessagePayload = {
   historyMode?: HistoryMode;
   /** English workspace: essay workshop, diagram, practice lab, or literary map. */
   englishMode?: EnglishMode;
-  /** Dzongkha workspace: library RAG or vocab/diagram/lab/map HTML generate. */
+  /** Dzongkha workspace: Chat (direct LLM) or vocab/diagram/lab/map HTML generate. */
   dzongkhaMode?: DzongkhaMode;
   /** Home Tools D3 tree visualization layout. */
   treeVizMode?: TreeVizMode;
@@ -183,6 +185,13 @@ export const TYPING_STAGE_LABELS: Record<TypingStage, string> = {
   translating: 'Translating to Dzongkha',
   polishing: 'Polishing Dzongkha',
   finishing: 'Almost done',
+};
+
+/** Server-driven progress for long jobs (e.g. Diagram image generation). */
+export type GenerationProgress = {
+  /** 0–100 */
+  percent: number;
+  label?: string;
 };
 
 export type ThemePreference = 'system' | 'light' | 'dark';

@@ -19,7 +19,7 @@ import {
 } from 'chart.js';
 import { Bar, Doughnut, Line } from 'react-chartjs-2';
 
-import { useTheme } from '@/hooks/use-theme';
+import { useAdminTheme } from '@/hooks/use-admin-theme';
 import { buildChartTheme, CHART_COLORS } from './admin-chart-theme';
 
 ChartJS.register(
@@ -58,7 +58,7 @@ export function AdminLineChart({
   height = 240,
   showLegend = false,
 }: BaseChartProps) {
-  const theme = useTheme();
+  const theme = useAdminTheme();
   const { scales, plugins, fontFamily } = buildChartTheme(theme as any);
 
   const data = useMemo(
@@ -110,7 +110,7 @@ export function AdminBarChart({
   showLegend = false,
   yUnit,
 }: BaseChartProps) {
-  const theme = useTheme();
+  const theme = useAdminTheme();
   const { scales, plugins, fontFamily } = buildChartTheme(theme as any);
 
   const data = useMemo(
@@ -170,7 +170,7 @@ export function AdminHBarChart({
   showLegend = false,
   yUnit,
 }: BaseChartProps) {
-  const theme = useTheme();
+  const theme = useAdminTheme();
   const { plugins } = buildChartTheme(theme as any);
   const fontFamily =
     '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -267,7 +267,7 @@ export function AdminDoughnutChart({
   showLegend = true,
   centerLabel,
 }: DoughnutChartProps) {
-  const theme = useTheme();
+  const theme = useAdminTheme();
   const { plugins } = buildChartTheme(theme as any);
 
   const data = useMemo(

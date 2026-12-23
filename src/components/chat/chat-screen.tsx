@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import { ChatComposer } from '@/components/chat/composer/chat-composer';
 import { ChatHeader } from '@/components/chat/chat-header';
@@ -158,7 +164,22 @@ export function ChatScreen({
   const theme = useTheme();
   const keyboardInset = useKeyboardInset();
   useWebKeyboardViewportPin(keyboardInset);
-  const { width } = useWindowDimensions();
+  const { width, height: windowHeight } = useWindowDimensions();
+  const baselineWindowHeightRef = useRef(windowHeight);
+  useEffect(() => {
+    // Refresh the pre-keyboard window height only while the keyboard is closed.
+    if (keyboardInset <= 0) {
+      baselineWindowHeightRef.current = windowHeight;
+    }
+  }, [keyboardInset, windowHeight]);
+  // Android "resize" may already shrink the window — don't double-lift.
+  // When it does not (edge-to-edge), keep the manual spacer.
+  const androidWindowResized =
+    Platform.OS === 'android' &&
+    keyboardInset > 0 &&
+    windowHeight < baselineWindowHeightRef.current - 64;
+  const nativeKeyboardLift =
+    Platform.OS === 'android' && !androidWindowResized ? keyboardInset : 0;
   const layoutHasSidebar = Platform.OS === 'web' && width >= 900;
   const persistentSidebar = layoutHasSidebar && !hidePersistentSidebar;
   const {
@@ -166,6 +187,7 @@ export function ChatScreen({
     activeConversationId,
     isTyping,
     typingStage,
+    generationProgress,
     streamingMessageId,
     isGenerating,
     sendMessage,
@@ -284,6 +306,8 @@ export function ChatScreen({
 
   const lastParsedPreview = useMemo(() => {
     if (!lastMessage || lastMessage.role !== 'assistant') return null;
+    // Generated diagram PNGs render inline — do not open the HTML preview panel.
+    if (lastMessage.diagramImage) return null;
     if (lastMessage.biologyDiagram) {
       const diagram = tryParseDiagram(lastMessage.content);
       if (diagram) {
@@ -411,6 +435,7 @@ export function ChatScreen({
       lastMessage?.websitePreview ||
       lastMessage?.biologyAnatomy ||
       lastMessage?.biologyDiagram ||
+      lastMessage?.diagramImage ||
       lastMessage?.scienceGraph ||
       lastMessage?.treeViz ||
       lastMessage?.physicsField ||
@@ -784,7 +809,6 @@ export function ChatScreen({
           historyMode: subject === 'history' ? activeHistoryMode : undefined,
           englishMode: subject === 'english' ? activeEnglishMode : undefined,
           dzongkhaMode: subject === 'dzongkha' ? activeDzongkhaMode : undefined,
-          rag: subject === 'dzongkha' && activeDzongkhaMode === 'library' ? true : undefined,
         });
       }}
     />
@@ -793,6 +817,7 @@ export function ChatScreen({
       messages={messages}
       isTyping={isTyping}
       typingStage={typingStage}
+      generationProgress={generationProgress}
       streamingMessageId={streamingMessageId}
       isGenerating={isGenerating}
       onRegenerate={regenerateLastReply}
@@ -807,6 +832,7 @@ export function ChatScreen({
       onTutorFollowUp={!simpleChat && subject === 'personal' ? handleTutorFollowUp : undefined}
       onQuizReview={!simpleChat && subject === 'personal' ? handleQuizReview : undefined}
       onCoachReply={!simpleChat && subject === 'personal' ? handleCoachReply : undefined}
+      subject={simpleChat ? undefined : subject}
       kidMode={simpleChat}
       onKidChoice={
         simpleChat
@@ -890,14 +916,17 @@ export function ChatScreen({
           />
         ) : null}
 
-        <View
+        <KeyboardAvoidingView
           style={[
             styles.flex,
             // Web: document is pinned to visualViewport while the keyboard is open
             // (see useKeyboardInset). Keep this column scroll-contained so the dock
-            // stays at the visible bottom. Native still uses the spacer below.
+            // stays at the visible bottom.
             Platform.OS === 'web' && keyboardInset > 0 ? styles.flexWebKeyboard : null,
-          ]}>
+          ]}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={0}
+          enabled={Platform.OS === 'ios'}>
           <View
             style={[
               styles.contentSurface,
@@ -907,12 +936,13 @@ export function ChatScreen({
           </View>
 
           <View
+            pointerEvents="box-none"
             style={[
               styles.composerDock,
               Platform.OS === 'web' && keyboardInset > 0 ? styles.composerDockWebKeyboard : null,
-              { backgroundColor: Platform.OS === 'web' ? 'transparent' : theme.background },
+              { backgroundColor: 'transparent' },
             ]}>
-            <View style={styles.composerColumn}>
+            <View pointerEvents="box-none" style={styles.composerColumn}>
               <ChatComposer
                 conversationId={activeConversationId}
                 onSend={handleSend}
@@ -987,14 +1017,14 @@ export function ChatScreen({
           ) : null}
           <View
             style={{
-              // Web pins html/body to visualViewport height — extra spacer would
-              // double-count and crush the message list. Native still needs it.
-              height: Platform.OS === 'web' ? 0 : keyboardInset,
+              // Web: viewport pin. iOS: KeyboardAvoidingView.
+              // Android: spacer only when the window did not already resize.
+              height: nativeKeyboardLift,
               backgroundColor: theme.background,
               pointerEvents: 'none',
             }}
           />
-        </View>
+        </KeyboardAvoidingView>
       </View>
 
       {!simpleChat && subject === 'personal' ? (
@@ -1045,20 +1075,7 @@ const styles = StyleSheet.create({
   },
   composerDock: {
     flexShrink: 0,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 4,
-      },
-      web: {
-        boxShadow: 'none',
-      },
-    }),
+    backgroundColor: 'transparent',
   },
   composerDockWebKeyboard: {
     zIndex: 5,
@@ -1067,7 +1084,8 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    backgroundColor: 'transparent',
     ...Platform.select({
       web: {
         paddingHorizontal: Spacing.three,

@@ -55,24 +55,147 @@ export type Database = {
       conversations: {
         Row: {
           created_at: string;
+          hidden_at: string | null;
+          hidden_by: string | null;
           id: string;
+          moderation_note: string | null;
+          rag_document_ids: string[] | null;
           title: string;
           updated_at: string;
           user_id: string;
         };
         Insert: {
           created_at?: string;
+          hidden_at?: string | null;
+          hidden_by?: string | null;
           id?: string;
+          moderation_note?: string | null;
+          rag_document_ids?: string[] | null;
           title?: string;
           updated_at?: string;
           user_id: string;
         };
         Update: {
           created_at?: string;
+          hidden_at?: string | null;
+          hidden_by?: string | null;
           id?: string;
+          moderation_note?: string | null;
+          rag_document_ids?: string[] | null;
           title?: string;
           updated_at?: string;
           user_id?: string;
+        };
+        Relationships: [];
+      };
+      subscriptions: {
+        Row: {
+          billing_period: BillingPeriod | null;
+          created_at: string;
+          current_period_end: string | null;
+          plan: AppPlan;
+          source: SubscriptionSource;
+          status: string;
+          stripe_customer_id: string | null;
+          stripe_subscription_id: string | null;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          billing_period?: BillingPeriod | null;
+          created_at?: string;
+          current_period_end?: string | null;
+          plan?: AppPlan;
+          source?: SubscriptionSource;
+          status?: string;
+          stripe_customer_id?: string | null;
+          stripe_subscription_id?: string | null;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          billing_period?: BillingPeriod | null;
+          created_at?: string;
+          current_period_end?: string | null;
+          plan?: AppPlan;
+          source?: SubscriptionSource;
+          status?: string;
+          stripe_customer_id?: string | null;
+          stripe_subscription_id?: string | null;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      admin_audit_log: {
+        Row: {
+          action: string;
+          actor_id: string | null;
+          created_at: string;
+          id: string;
+          metadata: Json;
+          target_id: string | null;
+          target_type: string | null;
+        };
+        Insert: {
+          action: string;
+          actor_id?: string | null;
+          created_at?: string;
+          id?: string;
+          metadata?: Json;
+          target_id?: string | null;
+          target_type?: string | null;
+        };
+        Update: {
+          action?: string;
+          actor_id?: string | null;
+          created_at?: string;
+          id?: string;
+          metadata?: Json;
+          target_id?: string | null;
+          target_type?: string | null;
+        };
+        Relationships: [];
+      };
+      announcements: {
+        Row: {
+          active: boolean;
+          audience: AnnouncementAudience;
+          body: string;
+          channel: AnnouncementChannel;
+          created_at: string;
+          created_by: string | null;
+          ends_at: string | null;
+          id: string;
+          starts_at: string | null;
+          title: string;
+          updated_at: string;
+        };
+        Insert: {
+          active?: boolean;
+          audience?: AnnouncementAudience;
+          body?: string;
+          channel?: AnnouncementChannel;
+          created_at?: string;
+          created_by?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          starts_at?: string | null;
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          active?: boolean;
+          audience?: AnnouncementAudience;
+          body?: string;
+          channel?: AnnouncementChannel;
+          created_at?: string;
+          created_by?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          starts_at?: string | null;
+          title?: string;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -237,25 +360,40 @@ export type Database = {
         Row: {
           completion_tokens: number;
           created_at: string;
+          error_code: string | null;
+          feature: string | null;
           id: string;
+          kind: string;
           model: string;
+          ok: boolean;
           prompt_tokens: number;
+          provider_slug: string | null;
           user_id: string;
         };
         Insert: {
           completion_tokens?: number;
           created_at?: string;
+          error_code?: string | null;
+          feature?: string | null;
           id?: string;
+          kind?: string;
           model: string;
+          ok?: boolean;
           prompt_tokens?: number;
+          provider_slug?: string | null;
           user_id: string;
         };
         Update: {
           completion_tokens?: number;
           created_at?: string;
+          error_code?: string | null;
+          feature?: string | null;
           id?: string;
+          kind?: string;
           model?: string;
+          ok?: boolean;
           prompt_tokens?: number;
+          provider_slug?: string | null;
           user_id?: string;
         };
         Relationships: [];
@@ -369,16 +507,32 @@ export type Database = {
         Returns: { role: AppRole; total: number }[];
       };
       admin_list_users: {
-        Args: Record<string, never>;
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+          p_search?: string | null;
+          p_role?: AppRole | null;
+          p_plan?: AppPlan | null;
+          p_disabled?: boolean | null;
+        };
         Returns: {
           user_id: string;
           email: string;
           full_name: string | null;
           role: AppRole;
           is_disabled: boolean;
+          plan: AppPlan;
+          plan_source: SubscriptionSource | null;
+          plan_status: string;
+          credit_balance: number;
           created_at: string;
           last_sign_in_at: string | null;
+          total_count: number;
         }[];
+      };
+      admin_prepare_user_delete: {
+        Args: { p_user_id: string };
+        Returns: string;
       };
       admin_set_user_disabled: {
         Args: { p_user_id: string; p_disabled: boolean };
@@ -405,19 +559,153 @@ export type Database = {
             completion_tokens: number;
             calls: number;
           }[];
+          by_kind: {
+            kind: string;
+            calls: number;
+            prompt_tokens: number;
+            completion_tokens: number;
+          }[];
         };
       };
+      admin_provider_observability: {
+        Args: { days_back?: number };
+        Returns: {
+          provider_id: string;
+          slug: string;
+          name: string;
+          calls: number;
+          errors: number;
+          error_rate: number;
+          prompt_tokens: number;
+          completion_tokens: number;
+        }[];
+      };
       admin_list_conversations: {
-        Args: { p_limit?: number; p_offset?: number; p_search?: string | null };
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+          p_search?: string | null;
+          p_hidden_only?: boolean | null;
+        };
         Returns: {
           id: string;
           title: string;
           user_email: string;
           user_id: string;
           message_count: number;
+          hidden_at: string | null;
+          moderation_note: string | null;
           updated_at: string;
           created_at: string;
+          total_count: number;
         }[];
+      };
+      admin_user_profile: {
+        Args: { p_user_id: string };
+        Returns: Json;
+      };
+      admin_set_user_plan: {
+        Args: { p_user_id: string; p_plan: AppPlan };
+        Returns: void;
+      };
+      admin_moderate_conversation: {
+        Args: { p_conversation_id: string; p_action: string; p_note?: string | null };
+        Returns: void;
+      };
+      admin_list_audit: {
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+          p_action?: string | null;
+          p_search?: string | null;
+          p_target_type?: string | null;
+          p_target_id?: string | null;
+        };
+        Returns: {
+          id: string;
+          actor_id: string | null;
+          actor_email: string | null;
+          action: string;
+          target_type: string | null;
+          target_id: string | null;
+          metadata: Json;
+          created_at: string;
+          total_count: number;
+        }[];
+      };
+      admin_list_announcements: {
+        Args: Record<string, never>;
+        Returns: Database['public']['Tables']['announcements']['Row'][];
+      };
+      admin_upsert_announcement: {
+        Args: {
+          p_id?: string | null;
+          p_title?: string;
+          p_body?: string;
+          p_audience?: AnnouncementAudience;
+          p_active?: boolean;
+          p_starts_at?: string | null;
+          p_ends_at?: string | null;
+          p_channel?: AnnouncementChannel;
+        };
+        Returns: string;
+      };
+      admin_delete_announcement: {
+        Args: { p_id: string };
+        Returns: void;
+      };
+      admin_list_subscriptions: {
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+          p_plan?: AppPlan | null;
+          p_search?: string | null;
+        };
+        Returns: {
+          user_id: string;
+          email: string;
+          plan: AppPlan;
+          effective_plan: AppPlan;
+          status: string;
+          source: SubscriptionSource;
+          billing_period: BillingPeriod | null;
+          current_period_end: string | null;
+          stripe_customer_id: string | null;
+          updated_at: string;
+          total_count: number;
+        }[];
+      };
+      admin_record_invite: {
+        Args: { p_email: string };
+        Returns: void;
+      };
+      get_my_entitlements: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      get_entitlements_for: {
+        Args: { p_user_id: string };
+        Returns: Json;
+      };
+      effective_plan: {
+        Args: { p_user_id: string };
+        Returns: AppPlan;
+      };
+      upsert_subscription_from_stripe: {
+        Args: {
+          p_user_id: string;
+          p_plan: AppPlan;
+          p_status: string;
+          p_billing_period: BillingPeriod;
+          p_stripe_customer_id: string;
+          p_stripe_subscription_id: string;
+          p_current_period_end: string;
+        };
+        Returns: void;
+      };
+      touch_stripe_customer: {
+        Args: { p_user_id: string; p_stripe_customer_id: string };
+        Returns: void;
       };
       admin_conversation_messages: {
         Args: { p_conversation_id: string };
@@ -444,9 +732,341 @@ export type Database = {
         Args: Record<string, never>;
         Returns: boolean;
       };
+      admin_has_permission: { Args: { p_permission: string }; Returns: boolean };
+      admin_my_permissions: { Args: Record<string, never>; Returns: string[] };
+      admin_list_credits: {
+        Args: { p_limit?: number; p_offset?: number; p_search?: string | null };
+        Returns: {
+          user_id: string;
+          email: string;
+          full_name: string | null;
+          balance: number;
+          updated_at: string;
+          total_count: number;
+        }[];
+      };
+      admin_adjust_credits: {
+        Args: {
+          p_user_id: string;
+          p_amount: number;
+          p_kind: CreditEntryKind;
+          p_reason?: string;
+          p_ref_type?: string | null;
+          p_ref_id?: string | null;
+        };
+        Returns: number;
+      };
+      admin_list_credit_ledger: {
+        Args: { p_user_id: string; p_limit?: number };
+        Returns: {
+          id: string;
+          amount: number;
+          kind: CreditEntryKind;
+          reason: string;
+          actor_email: string | null;
+          balance_after: number;
+          created_at: string;
+        }[];
+      };
+      admin_list_payments: {
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+          p_status?: PaymentStatus | null;
+          p_search?: string | null;
+        };
+        Returns: {
+          id: string;
+          user_id: string | null;
+          email: string | null;
+          amount_cents: number;
+          currency: string;
+          status: PaymentStatus;
+          kind: PaymentKind;
+          stripe_invoice_id: string | null;
+          stripe_payment_intent_id: string | null;
+          description: string | null;
+          created_at: string;
+          total_count: number;
+        }[];
+      };
+      admin_refund_payment: {
+        Args: { p_payment_id: string; p_reason?: string };
+        Returns: void;
+      };
+      admin_revenue_summary: { Args: { p_days_back?: number }; Returns: Json };
+      admin_list_expenses: {
+        Args: { p_limit?: number; p_days_back?: number };
+        Returns: {
+          id: string;
+          amount_cents: number;
+          currency: string;
+          category: string;
+          vendor: string | null;
+          note: string | null;
+          incurred_on: string;
+          created_by: string | null;
+          created_at: string;
+        }[];
+      };
+      admin_upsert_expense: {
+        Args: {
+          p_id?: string | null;
+          p_amount_cents?: number;
+          p_currency?: string;
+          p_category?: string;
+          p_vendor?: string | null;
+          p_note?: string | null;
+          p_incurred_on?: string;
+        };
+        Returns: string;
+      };
+      admin_delete_expense: { Args: { p_id: string }; Returns: void };
+      admin_list_coupons: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          code: string;
+          type: CouponType;
+          value: number;
+          max_redemptions: number | null;
+          redeemed_count: number;
+          expires_at: string | null;
+          active: boolean;
+          is_referral: boolean;
+          description: string | null;
+          created_at: string;
+        }[];
+      };
+      admin_upsert_coupon: {
+        Args: {
+          p_id?: string | null;
+          p_code?: string;
+          p_type?: CouponType;
+          p_value?: number;
+          p_max_redemptions?: number | null;
+          p_expires_at?: string | null;
+          p_active?: boolean;
+          p_is_referral?: boolean;
+          p_description?: string | null;
+        };
+        Returns: string;
+      };
+      admin_delete_coupon: { Args: { p_id: string }; Returns: void };
+      admin_list_models: { Args: Record<string, never>; Returns: Json };
+      admin_list_providers: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          slug: string;
+          name: string;
+          base_url: string | null;
+          secret_name: string | null;
+          enabled: boolean;
+          created_at: string;
+          updated_at: string;
+        }[];
+      };
+      admin_upsert_model: {
+        Args: {
+          p_id?: string | null;
+          p_provider_id?: string | null;
+          p_slug?: string;
+          p_display_name?: string;
+          p_kind?: string;
+          p_enabled?: boolean;
+          p_input_price_per_1k?: number;
+          p_output_price_per_1k?: number;
+        };
+        Returns: string;
+      };
+      admin_set_provider_enabled: {
+        Args: { p_provider_id: string; p_enabled: boolean };
+        Returns: void;
+      };
+      admin_list_courses: { Args: Record<string, never>; Returns: Json };
+      admin_upsert_course: {
+        Args: {
+          p_id?: string | null;
+          p_subject?: string;
+          p_title?: string;
+          p_description?: string;
+          p_published?: boolean;
+          p_sort_order?: number;
+        };
+        Returns: string;
+      };
+      admin_delete_course: { Args: { p_id: string }; Returns: void };
+      admin_list_lessons: {
+        Args: { p_course_id: string };
+        Returns: {
+          id: string;
+          course_id: string;
+          title: string;
+          body: string;
+          document_id: string | null;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        }[];
+      };
+      admin_upsert_lesson: {
+        Args: {
+          p_id?: string | null;
+          p_course_id?: string | null;
+          p_title?: string;
+          p_body?: string;
+          p_document_id?: string | null;
+          p_sort_order?: number;
+        };
+        Returns: string;
+      };
+      admin_delete_lesson: { Args: { p_id: string }; Returns: void };
+      admin_list_quizzes: { Args: { p_course_id: string }; Returns: Json };
+      admin_upsert_quiz: {
+        Args: {
+          p_id?: string | null;
+          p_course_id?: string | null;
+          p_lesson_id?: string | null;
+          p_title?: string;
+        };
+        Returns: string;
+      };
+      admin_delete_quiz: { Args: { p_id: string }; Returns: void };
+      admin_list_quiz_questions: {
+        Args: { p_quiz_id: string };
+        Returns: {
+          id: string;
+          quiz_id: string;
+          prompt: string;
+          choices: Json;
+          correct_index: number;
+          sort_order: number;
+          created_at: string;
+        }[];
+      };
+      admin_upsert_quiz_question: {
+        Args: {
+          p_id?: string | null;
+          p_quiz_id?: string | null;
+          p_prompt?: string;
+          p_choices?: Json;
+          p_correct_index?: number;
+          p_sort_order?: number;
+        };
+        Returns: string;
+      };
+      admin_delete_quiz_question: { Args: { p_id: string }; Returns: void };
+      admin_list_tickets: {
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+          p_status?: TicketStatus | null;
+          p_search?: string | null;
+        };
+        Returns: {
+          id: string;
+          user_id: string;
+          email: string;
+          subject: string;
+          status: TicketStatus;
+          priority: TicketPriority;
+          created_at: string;
+          updated_at: string;
+          total_count: number;
+        }[];
+      };
+      admin_ticket_messages: {
+        Args: { p_ticket_id: string };
+        Returns: {
+          id: string;
+          author_id: string | null;
+          email: string | null;
+          body: string;
+          is_staff: boolean;
+          created_at: string;
+        }[];
+      };
+      admin_reply_ticket: {
+        Args: { p_ticket_id: string; p_body: string; p_status?: TicketStatus };
+        Returns: void;
+      };
+      admin_set_ticket_status: {
+        Args: { p_ticket_id: string; p_status: TicketStatus };
+        Returns: void;
+      };
+      admin_list_feedback: {
+        Args: { p_limit?: number };
+        Returns: {
+          id: string;
+          user_id: string | null;
+          email: string | null;
+          rating: number;
+          comment: string | null;
+          source: string;
+          created_at: string;
+        }[];
+      };
+      admin_list_activity: {
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+          p_kind?: string | null;
+          p_search?: string | null;
+        };
+        Returns: {
+          event_type: string;
+          label: string;
+          detail: string;
+          actor_email: string | null;
+          occurred_at: string;
+          total_count: number;
+        }[];
+      };
+      admin_list_staff: {
+        Args: Record<string, never>;
+        Returns: {
+          user_id: string;
+          email: string;
+          full_name: string | null;
+          role: AppRole;
+          permissions: string[];
+          unrestricted: boolean;
+        }[];
+      };
+      admin_set_permissions: {
+        Args: { p_user_id: string; p_permissions: string[] };
+        Returns: void;
+      };
+      upsert_payment_from_stripe: {
+        Args: {
+          p_user_id: string | null;
+          p_amount_cents: number;
+          p_currency: string;
+          p_status: PaymentStatus;
+          p_kind: PaymentKind;
+          p_stripe_invoice_id: string | null;
+          p_stripe_payment_intent_id: string | null;
+          p_stripe_charge_id: string | null;
+          p_description: string | null;
+          p_created_at?: string;
+        };
+        Returns: string;
+      };
     };
     Enums: {
       app_role: AppRole;
+      app_plan: AppPlan;
+      billing_period: BillingPeriod;
+      subscription_source: SubscriptionSource;
+      announcement_audience: AnnouncementAudience;
+      announcement_channel: AnnouncementChannel;
+      credit_entry_kind: CreditEntryKind;
+      payment_kind: PaymentKind;
+      payment_status: PaymentStatus;
+      coupon_type: CouponType;
+      ticket_status: TicketStatus;
+      ticket_priority: TicketPriority;
     };
     CompositeTypes: {
       [_ in never]: never;
@@ -459,6 +1079,35 @@ export type Database = {
 // ============================================================
 
 export type AppRole = 'admin' | 'teacher' | 'student';
+export type AppPlan = 'free' | 'premium' | 'pro';
+export type BillingPeriod = 'monthly' | 'yearly';
+export type SubscriptionSource = 'stripe' | 'admin';
+export type AnnouncementAudience = 'all' | 'free' | 'premium' | 'pro' | 'student' | 'teacher';
+export type AnnouncementChannel = 'in_app' | 'email' | 'push';
+export type CreditEntryKind = 'grant' | 'deduct' | 'refund' | 'adjust' | 'expire' | 'promo';
+export type PaymentKind = 'subscription' | 'one_time' | 'refund' | 'adjustment' | 'credit_pack';
+export type PaymentStatus =
+  | 'pending'
+  | 'succeeded'
+  | 'failed'
+  | 'refunded'
+  | 'partially_refunded'
+  | 'canceled';
+export type CouponType = 'percent' | 'fixed' | 'credits';
+export type TicketStatus = 'open' | 'pending' | 'resolved' | 'closed';
+export type TicketPriority = 'low' | 'normal' | 'high';
+export type EntitlementFeature =
+  | 'general_chat'
+  | 'subject_tutors'
+  | 'vision'
+  | 'image_generation'
+  | 'research'
+  | 'rag'
+  | 'personal_tutor'
+  | 'kid_mode'
+  | 'mind_maps'
+  | 'presentations'
+  | 'coding';
 
 // Legacy aliases used elsewhere in the app
 export type MessageRole = 'user' | 'assistant';

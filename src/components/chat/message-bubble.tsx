@@ -27,9 +27,11 @@ import { TutorFollowUps } from '@/components/chat/tutor-follow-ups';
 import { MessageAttachments } from '@/components/chat/message-attachments';
 import { CitationCard } from '@/components/rag/citation-card';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Fonts, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useDzongkhaPalette } from '@/hooks/use-dzongkha-palette';
 import { useThemePreference } from '@/context/theme-preference-context';
+import { hasUchen } from '@/subject/dzongkha-lab/uchen-text';
 import { parseKidChoices, stripKidChoices } from '@/lib/kid-choices';
 import { extractStandaloneEquation, wrapComposerMath } from '@/lib/latex-insert';
 import { extractKeyTerms } from '@/lib/markdown-enrich';
@@ -68,6 +70,11 @@ import {
   isDiagramPending,
   tryParseDiagram,
 } from '@/subject/biology-lab/diagram-parser';
+import { DiagramImageCard } from '@/subject/diagram-image-card';
+import {
+  isDiagramImagePending,
+  tryParseDiagramImage,
+} from '@/subject/diagram-image-parser';
 import {
   buildGraphViewerHtml,
   isScienceGraphPending,
@@ -97,6 +104,14 @@ import {
   type ParsedWebsitePreview,
 } from '@/subject/website-preview-parser';
 import { WebsitePreviewCard } from '@/subject/website-preview-card';
+import { DzongkhaBilingualView } from '@/subject/dzongkha-lab/dzongkha-bilingual-view';
+import { DzongkhaEnglishReveal } from '@/subject/dzongkha-lab/dzongkha-english-reveal';
+import { DzongkhaUchenTools } from '@/subject/dzongkha-lab/dzongkha-uchen-tools';
+import {
+  shouldOfferDzongkhaEnglishReveal,
+  stripDzongkhaEnglishReveal,
+} from '@/subject/dzongkha-lab/english-reveal';
+import { tryParseBilingualReply } from '@/subject/dzongkha-lab/parse-bilingual-reply';
 import { mathPadPalette } from '@/subject/subjects/math-composer';
 import type { MindElixirData } from '@/subject/mind-map-types';
 import type { Message, TutorMode } from '@/types/chat';
@@ -122,6 +137,8 @@ type MessageBubbleProps = {
   /** Kindergarten simple chat: bigger type, quiz kid variant, tap choices. */
   kidMode?: boolean;
   onKidChoice?: (text: string) => void;
+  /** When `dzongkha`, enable bilingual layout, Uchen copy, and tap-to-gloss. */
+  subject?: string;
 };
 
 function formatMessageTime(createdAt: number) {
@@ -154,10 +171,12 @@ function PendingContent({
   content,
   label,
   isStreaming,
+  uchenMode = false,
 }: {
   content: string;
   label: string;
   isStreaming: boolean;
+  uchenMode?: boolean;
 }) {
   const theme = useTheme();
   const pulse = useSharedValue(0.55);
@@ -171,7 +190,9 @@ function PendingContent({
   const stripped = content.replace(/```[\s\S]*$/, '').trim();
   return (
     <>
-      {stripped.length > 0 && <MarkdownText content={stripped} isStreaming={isStreaming} />}
+      {stripped.length > 0 && (
+        <MarkdownText content={stripped} isStreaming={isStreaming} uchenMode={uchenMode} />
+      )}
       <Animated.Text style={[styles.pending, { color: theme.accent }, pulseStyle]}>
         {label}
       </Animated.Text>
@@ -220,10 +241,14 @@ export function MessageBubble({
   onCoachReply,
   kidMode = false,
   onKidChoice,
+  subject,
 }: MessageBubbleProps) {
   const theme = useTheme();
+  const isDzongkha = subject === 'dzongkha';
+  const dzongkha = useDzongkhaPalette();
   const { resolvedScheme } = useThemePreference();
   const paper = mathPadPalette(resolvedScheme);
+  const userHasUchen = isDzongkha && hasUchen(message.content);
   const isUser = message.role === 'user';
   const [actionsVisible, setActionsVisible] = useState(Platform.OS !== 'web');
   const [isEditing, setIsEditing] = useState(false);
@@ -239,8 +264,12 @@ export function MessageBubble({
     !isUser && message.websitePreview ? tryParseWebsitePreview(message.content) : null;
   const parsedAnatomy =
     !isUser && message.biologyAnatomy ? tryParseAnatomy(message.content) : null;
+  const parsedDiagramImage =
+    !isUser ? tryParseDiagramImage(message.content) : null;
   const parsedDiagram =
-    !isUser && message.biologyDiagram ? tryParseDiagram(message.content) : null;
+    !isUser && !parsedDiagramImage && message.biologyDiagram
+      ? tryParseDiagram(message.content)
+      : null;
   const diagramPreview: ParsedWebsitePreview | null = parsedDiagram
     ? {
         introText: parsedDiagram.introText,
@@ -302,14 +331,24 @@ export function MessageBubble({
     !isUser &&
     !!message.websitePreview &&
     !message.biologyDiagram &&
+    !message.diagramImage &&
     !message.scienceGraph &&
     !message.treeViz &&
     isWebsitePreviewPending(message.content, isStreaming);
   const anatomyPending =
     !isUser && !!message.biologyAnatomy && isAnatomyPending(message.content, isStreaming);
+  const diagramImagePending =
+    !isUser &&
+    !!message.diagramImage &&
+    !parsedDiagramImage &&
+    (isDiagramImagePending(message.content, isStreaming) ||
+      // Empty bubble after a dropped stream update — keep the generating state.
+      message.content.trim().length === 0);
   const diagramPending =
     !isUser &&
+    !parsedDiagramImage &&
     !!message.biologyDiagram &&
+    !message.diagramImage &&
     (isDiagramPending(message.content, isStreaming) ||
       (!!message.websitePreview && isWebsitePreviewPending(message.content, isStreaming)));
   const scienceGraphPending =
@@ -348,6 +387,7 @@ export function MessageBubble({
     parsedMindMap ||
       parsedWebsitePreview ||
       parsedAnatomy ||
+      parsedDiagramImage ||
       diagramPreview ||
       scienceGraphPreview ||
       treeVizPreview ||
@@ -362,7 +402,10 @@ export function MessageBubble({
     (isParsedCard
       ? isLastAssistant && !!onRegenerate
       : message.content.length > 0);
-  const keyTerms = !kidMode && !isUser && !isStreaming ? extractKeyTerms(message.content) : [];
+  const keyTerms =
+    !kidMode && !isUser && !isStreaming
+      ? extractKeyTerms(isDzongkha ? stripDzongkhaEnglishReveal(message.content) : message.content)
+      : [];
   const kidChoices =
     kidMode && !isUser && !isStreaming && !parsedQuiz
       ? parseKidChoices(message.content)
@@ -371,6 +414,18 @@ export function MessageBubble({
     kidMode && !isUser && kidChoices.length > 0
       ? stripKidChoices(message.content, kidChoices)
       : message.content;
+  const dzongkhaBody =
+    isDzongkha && !isUser ? stripDzongkhaEnglishReveal(kidBodyContent) : kidBodyContent;
+  const bilingual =
+    isDzongkha && !isUser && !isStreaming && !isParsedCard
+      ? tryParseBilingualReply(dzongkhaBody)
+      : null;
+  const showEnglishReveal =
+    isDzongkha &&
+    !isUser &&
+    !isStreaming &&
+    !isParsedCard &&
+    shouldOfferDzongkhaEnglishReveal(kidBodyContent);
   const userHasMath = isUser && hasMathDelimiters(message.content);
   const standaloneEquation = isUser ? extractStandaloneEquation(message.content) : null;
   const userMathContent =
@@ -427,7 +482,11 @@ export function MessageBubble({
               onChangeText={setEditValue}
               placeholderTextColor={theme.textSecondary}
               selectionColor={theme.accent}
-              style={[styles.editInput, { color: theme.text }]}
+              style={[
+                styles.editInput,
+                userHasUchen && styles.editInputUchen,
+                { color: theme.text },
+              ]}
             />
             <View style={styles.editControls}>
               <Pressable
@@ -501,6 +560,7 @@ export function MessageBubble({
             style={[
               styles.userBubble,
               Platform.OS === 'web' && styles.userBubbleWeb,
+              userHasUchen && styles.userBubbleUchen,
               {
                 backgroundColor: theme.userBubble,
                 borderColor: theme.composerBorder,
@@ -520,9 +580,18 @@ export function MessageBubble({
             )}
             {message.content.length > 0 &&
               (userHasMath ? (
-                <MarkdownText content={userMathContent} textColor={theme.userBubbleText} />
+                <MarkdownText
+                  content={userMathContent}
+                  textColor={theme.userBubbleText}
+                  uchenMode={userHasUchen}
+                />
               ) : (
-                <ThemedText style={[styles.messageText, { color: theme.userBubbleText }]}>
+                <ThemedText
+                  style={[
+                    styles.messageText,
+                    userHasUchen && styles.messageTextUchen,
+                    { color: theme.userBubbleText },
+                  ]}>
                   {message.content}
                 </ThemedText>
               ))}
@@ -568,6 +637,38 @@ export function MessageBubble({
             </ThemedText>
           </View>
 
+        <View
+          style={
+            isDzongkha
+              ? [
+                  styles.assistantBubble,
+                  Platform.OS === 'web' && styles.assistantBubbleWeb,
+                  {
+                    backgroundColor: dzongkha.paper,
+                    borderColor: dzongkha.paperBorder,
+                    ...Platform.select({
+                      web: {
+                        boxShadow: '0 10px 28px rgba(26, 22, 18, 0.07)',
+                      } as object,
+                      default: {
+                        shadowColor: '#1A1612',
+                        shadowOffset: { width: 0, height: 6 },
+                        shadowOpacity: 0.08,
+                        shadowRadius: 16,
+                        elevation: 2,
+                      },
+                    }),
+                  },
+                ]
+              : undefined
+          }>
+          {isDzongkha ? (
+            <View
+              pointerEvents="none"
+              style={[styles.assistantRail, { backgroundColor: dzongkha.rail }]}
+            />
+          ) : null}
+
         {parsedMindMap ? (
           <>
             {parsedMindMap.introText.length > 0 && (
@@ -584,6 +685,8 @@ export function MessageBubble({
             />
             {!isStreaming && <MindMapActions data={parsedMindMap.data} />}
           </>
+        ) : parsedDiagramImage ? (
+          <DiagramImageCard diagram={parsedDiagramImage} />
         ) : diagramPreview ? (
           <>
             {diagramPreview.introText.length > 0 && (
@@ -660,7 +763,7 @@ export function MessageBubble({
             />
           </>
         ) : presentationPending ? (
-          <PendingContent content={message.content} label="Building slide deck…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Building slide deck…" isStreaming={isStreaming} uchenMode={isDzongkha} />
         ) : parsedPresentation ? (
           <>
             {parsedPresentation.introText.length > 0 && (
@@ -721,28 +824,48 @@ export function MessageBubble({
         ) : message.tutorPlan ? (
           <MarkdownText content={message.content} isStreaming={isStreaming} />
         ) : mindMapPending ? (
-          <PendingContent content={message.content} label="Building mind map…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Building mind map…" isStreaming={isStreaming} uchenMode={isDzongkha} />
+        ) : diagramImagePending ? (
+          <PendingContent
+            content={message.content}
+            label="Generating diagram image…"
+            isStreaming={isStreaming}
+            uchenMode={isDzongkha}
+          />
         ) : diagramPending ? (
-          <PendingContent content={message.content} label="Building diagram…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Building diagram…" isStreaming={isStreaming} uchenMode={isDzongkha} />
         ) : scienceGraphPending ? (
-          <PendingContent content={message.content} label="Building graph…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Building graph…" isStreaming={isStreaming} uchenMode={isDzongkha} />
         ) : treeVizPending ? (
-          <PendingContent content={message.content} label="Building tree…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Building tree…" isStreaming={isStreaming} uchenMode={isDzongkha} />
         ) : websitePreviewPending ? (
-          <PendingContent content={message.content} label="Building preview…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Building preview…" isStreaming={isStreaming} uchenMode={isDzongkha} />
         ) : anatomyPending ? (
-          <PendingContent content={message.content} label="Loading 3D anatomy…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Loading 3D anatomy…" isStreaming={isStreaming} uchenMode={isDzongkha} />
         ) : fieldPending ? (
-          <PendingContent content={message.content} label="Loading 3D field…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Loading 3D field…" isStreaming={isStreaming} uchenMode={isDzongkha} />
         ) : moleculePending ? (
-          <PendingContent content={message.content} label="Loading 3D molecule…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Loading 3D molecule…" isStreaming={isStreaming} uchenMode={isDzongkha} />
         ) : flashcardsPending ? (
-          <PendingContent content={message.content} label="Building flashcards…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Building flashcards…" isStreaming={isStreaming} uchenMode={isDzongkha} />
         ) : quizPending ? (
-          <PendingContent content={message.content} label="Building quiz…" isStreaming={isStreaming} />
+          <PendingContent content={message.content} label="Building quiz…" isStreaming={isStreaming} uchenMode={isDzongkha} />
+        ) : bilingual ? (
+          <DzongkhaBilingualView bilingual={bilingual} isStreaming={isStreaming} />
         ) : (
-          <MarkdownText content={kidBodyContent} isStreaming={isStreaming} kidMode={kidMode} />
+          <MarkdownText
+            content={dzongkhaBody}
+            isStreaming={isStreaming}
+            kidMode={kidMode}
+            uchenMode={isDzongkha && !kidMode}
+          />
         )}
+        {showEnglishReveal ? (
+          <DzongkhaEnglishReveal content={kidBodyContent} messageId={message.id} />
+        ) : null}
+        {isDzongkha && !isUser && !isStreaming && !isParsedCard ? (
+          <DzongkhaUchenTools content={dzongkhaBody} />
+        ) : null}
         {kidMode &&
         isLastAssistant &&
         !isStreaming &&
@@ -755,13 +878,15 @@ export function MessageBubble({
           />
         ) : null}
         {isStreaming && <StreamingCursor />}
+        </View>
         {showMessageActions && !kidMode && (
           <MessageActions
-            content={message.content}
+            content={isDzongkha ? dzongkhaBody : message.content}
             visible={actionsVisible}
             canRegenerate={isLastAssistant && !!onRegenerate}
             onRegenerate={onRegenerate}
             keyTerms={keyTerms}
+            showCopyUchen={isDzongkha && !isUser}
           />
         )}
         {showMessageActions && !kidMode && keyTerms.length > 0 ? <KeyTermsRow terms={keyTerms} /> : null}
@@ -809,6 +934,11 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     paddingHorizontal: 15,
   },
+  userBubbleUchen: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    overflow: 'visible',
+  },
   userMeta: {
     minHeight: 32,
     flexDirection: 'row',
@@ -834,6 +964,13 @@ const styles = StyleSheet.create({
     lineHeight: 23,
     fontWeight: '400',
     textAlignVertical: 'top',
+  },
+  editInputUchen: {
+    fontFamily: Fonts.uchen,
+    fontSize: 20,
+    lineHeight: 40,
+    paddingVertical: 10,
+    overflow: 'visible',
   },
   editControls: {
     flexDirection: 'row',
@@ -907,6 +1044,37 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     paddingTop: 2,
   },
+  assistantBubble: {
+    alignSelf: 'stretch',
+    maxWidth: '100%',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    borderBottomLeftRadius: 6,
+    paddingVertical: 20,
+    paddingHorizontal: 20,
+    paddingLeft: 22,
+    gap: Spacing.two,
+    overflow: 'visible',
+    position: 'relative',
+  },
+  assistantBubbleWeb: {
+    maxWidth: 720,
+    borderRadius: 18,
+    borderBottomLeftRadius: 6,
+    paddingVertical: 20,
+    paddingHorizontal: 22,
+    paddingLeft: 24,
+    overflow: 'visible',
+  },
+  assistantRail: {
+    position: 'absolute',
+    left: 0,
+    top: 16,
+    bottom: 16,
+    width: 3,
+    borderTopRightRadius: 3,
+    borderBottomRightRadius: 3,
+  },
   assistantHeader: {
     minHeight: 26,
     flexDirection: 'row',
@@ -934,6 +1102,17 @@ const styles = StyleSheet.create({
     fontSize: 15.5,
     lineHeight: 23,
     fontWeight: '400',
+  },
+  messageTextUchen: {
+    fontFamily: Fonts.uchen,
+    fontSize: 20,
+    lineHeight: 40,
+    letterSpacing: 0,
+    overflow: 'visible',
+    ...Platform.select({
+      android: { includeFontPadding: true },
+      default: {},
+    }),
   },
   cursorRow: {
     flexDirection: 'row',

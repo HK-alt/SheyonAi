@@ -6,20 +6,42 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AdminHeader } from '@/components/admin/admin-header';
 import { AdminSidebar } from '@/components/admin/admin-sidebar';
-import { useTheme } from '@/hooks/use-theme';
+import { AdminThemeProvider, useAdminTheme } from '@/hooks/use-admin-theme';
 
 const SCREEN_TITLES: Record<string, string> = {
   '/admin': 'Overview',
-  '/admin/users': 'Users',
+  '/admin/users': 'User Management',
   '/admin/conversations': 'Conversations',
   '/admin/analytics': 'Analytics',
-  '/admin/usage': 'Usage',
-  '/admin/content': 'Content',
-  '/admin/settings': 'Settings',
+  '/admin/usage': 'AI Usage',
+  '/admin/content': 'Learning Materials',
+  '/admin/billing': 'Subscriptions',
+  '/admin/subscriptions': 'Subscriptions',
+  '/admin/credits': 'Credits',
+  '/admin/revenue': 'Revenue',
+  '/admin/api': 'API Management',
+  '/admin/courses': 'Courses',
+  '/admin/activity': 'Activity Logs',
+  '/admin/payments': 'Payments',
+  '/admin/coupons': 'Coupons',
+  '/admin/support': 'Support',
+  '/admin/notifications': 'Notifications',
+  '/admin/announcements': 'Notifications',
+  '/admin/audit': 'Activity Logs',
+  '/admin/security': 'Security',
+  '/admin/settings': 'Platform Settings',
 };
 
 export default function AdminLayout() {
-  const theme = useTheme();
+  return (
+    <AdminThemeProvider>
+      <AdminLayoutInner />
+    </AdminThemeProvider>
+  );
+}
+
+function AdminLayoutInner() {
+  const theme = useAdminTheme();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -29,8 +51,7 @@ export default function AdminLayout() {
   return (
     <SafeAreaProvider>
       <GestureHandlerRootView style={styles.root}>
-        <View style={[styles.shell, { backgroundColor: theme.background }]}>
-          {/* Persistent sidebar on web */}
+        <View style={[styles.shell, { backgroundColor: theme.canvas }]}>
           {isWeb && <AdminSidebar />}
 
           <View style={styles.main}>
@@ -39,12 +60,11 @@ export default function AdminLayout() {
               showMenu={!isWeb}
               onMenuPress={() => setDrawerOpen(true)}
             />
-
-            {/* Screen content */}
-            <Stack screenOptions={{ headerShown: false }} />
+            <View style={styles.stackWrap}>
+              <Stack screenOptions={{ headerShown: false, contentStyle: { flex: 1 } }} />
+            </View>
           </View>
 
-          {/* Mobile drawer overlay */}
           {!isWeb && (
             <Modal
               visible={drawerOpen}
@@ -77,6 +97,12 @@ const styles = StyleSheet.create({
   main: {
     flex: 1,
     flexDirection: 'column',
+    minHeight: 0,
+    minWidth: 0,
+  },
+  stackWrap: {
+    flex: 1,
+    minHeight: 0,
   },
   drawerOverlay: {
     flex: 1,
@@ -84,6 +110,6 @@ const styles = StyleSheet.create({
   },
   drawerBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: 'rgba(0,0,0,0.55)',
   },
 });

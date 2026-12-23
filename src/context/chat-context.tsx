@@ -13,6 +13,9 @@ import {
 import { Alert, Platform } from 'react-native';
 
 import { useAuthContext } from '@/context/auth-context';
+import { useEntitlements } from '@/context/entitlements-context';
+import { featureForSubject, type EntitlementFeature } from '@/lib/entitlements';
+import { promptUpgrade } from '@/lib/prompt-upgrade';
 import { useDeepSeekChat } from '@/hooks/use-deepseek-chat';
 import { useRagStream } from '@/hooks/use-rag-stream';
 import { useRealtimeMessages } from '@/hooks/use-realtime-messages';
@@ -38,6 +41,7 @@ import { tryParseTutorQuiz } from '@/subject/quiz-parser';
 import { tryParseWebsitePreview } from '@/subject/website-preview-parser';
 import { tryParseAnatomy } from '@/subject/biology-lab/anatomy-parser';
 import { tryParseDiagram } from '@/subject/biology-lab/diagram-parser';
+import { tryParseDiagramImage } from '@/subject/diagram-image-parser';
 import { tryParseScienceGraph } from '@/subject/science-graph';
 import { tryParseTreeViz } from '@/subject/tree-viz';
 import { tryParsePresentation, withPresentationModeInstructions, stripPresentationModeInstructions } from '@/subject/presentation';
@@ -53,6 +57,7 @@ import type {
   MessageAttachment,
   PendingAttachment,
   SendMessagePayload,
+  GenerationProgress,
   TypingStage,
 } from '@/types/chat';
 import type { Subject } from '@/subject';
@@ -213,6 +218,10 @@ function messageFromRow(row: MessageRow, subject?: Subject): Message {
     return { ...base, treeViz: true };
   }
 
+  if (tryParseDiagramImage(content)) {
+    return { ...base, diagramImage: true };
+  }
+
   if (subject !== 'physics' && subject !== 'chemistry' && tryParseDiagram(content)) {
     return { ...base, biologyDiagram: true };
   }
@@ -294,35 +303,44 @@ function isHtmlPreviewMode(
   return (
     codingMode === 'build' ||
     biologyMode === 'sim' ||
-    biologyMode === 'diagram' ||
-    physicsMode === 'diagram' ||
     physicsMode === 'sim' ||
-    chemistryMode === 'diagram' ||
     chemistryMode === 'sim' ||
-    geographyMode === 'diagram' ||
     geographyMode === 'sim' ||
     geographyMode === 'map' ||
     historyMode === 'timeline' ||
-    historyMode === 'diagram' ||
     historyMode === 'sim' ||
     historyMode === 'map' ||
     englishMode === 'essay' ||
-    englishMode === 'diagram' ||
     englishMode === 'sim' ||
     englishMode === 'map' ||
     dzongkhaMode === 'vocab' ||
-    dzongkhaMode === 'diagram' ||
     dzongkhaMode === 'sim' ||
     dzongkhaMode === 'map'
   );
 }
 
-function isAnatomyMode(biologyMode?: string) {
-  return biologyMode === 'anatomy';
+function isDiagramImageMode(
+  biologyMode?: string,
+  physicsMode?: string,
+  chemistryMode?: string,
+  geographyMode?: string,
+  historyMode?: string,
+  englishMode?: string,
+  dzongkhaMode?: string,
+) {
+  return (
+    biologyMode === 'diagram' ||
+    physicsMode === 'diagram' ||
+    chemistryMode === 'diagram' ||
+    geographyMode === 'diagram' ||
+    historyMode === 'diagram' ||
+    englishMode === 'diagram' ||
+    dzongkhaMode === 'diagram'
+  );
 }
 
-function isBiologyDiagramMode(biologyMode?: string) {
-  return biologyMode === 'diagram';
+function isAnatomyMode(biologyMode?: string) {
+  return biologyMode === 'anatomy';
 }
 
 function isScienceGraphMode(
@@ -374,12 +392,15 @@ type ChatContextValue = {
   activeConversationId: string | null;
   isTyping: boolean;
   typingStage: TypingStage;
+  /** Diagram image (and similar) determinate progress while typing. */
+  generationProgress: GenerationProgress | null;
   streamingMessageId: string | null;
   isGenerating: boolean;
   /** IDs of documents scoped to the active conversation, or null for all. */
   activeRagDocumentIds: string[] | null;
   setActiveConversation: (id: string) => void;
   createConversation: () => void;
+  renameConversation: (id: string, title: string) => void;
   deleteConversation: (id: string) => void;
   clearAllConversations: () => void;
   sendMessage: (payload: SendMessagePayload) => Promise<void>;
@@ -410,9 +431,28 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   );
 }
 
+function lockedChatFeature(
+  payload: SendMessagePayload,
+  canUse: (feature: EntitlementFeature) => boolean,
+): EntitlementFeature | null {
+  const checks: EntitlementFeature[] = [];
+  if (payload.mindMap) checks.push('mind_maps');
+  if (payload.presentation) checks.push('presentations');
+  if (payload.rag) checks.push('rag');
+  if (payload.kindergartenMode || payload.learningLevel === 'kindergarten') checks.push('kid_mode');
+  const subjectFeature = featureForSubject(payload.subject);
+  if (subjectFeature) checks.push(subjectFeature);
+  const hasImage = (payload.attachments ?? []).some((item) =>
+    (item.mimeType ?? '').startsWith('image/'),
+  );
+  if (hasImage) checks.push('vision');
+  return checks.find((feature) => !canUse(feature)) ?? null;
+}
+
 function ChatProviderInner({ user, children }: { user: User | null; children: ReactNode }) {
   const userId = user?.id ?? null;
   const isOfflineDev = isDevBypassUser(user);
+  const { canUse } = useEntitlements();
   const { streamReply, stopStreaming } = useDeepSeekChat();
   const { streamRagReply, stopRagStreaming } = useRagStream();
 
@@ -420,6 +460,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
   const [requestedConversationId, setRequestedConversationId] = useState<string | null>(null);
   const [isTyping, setIsTyping] = useState(false);
   const [typingStage, setTypingStage] = useState<TypingStage>('thinking');
+  const [generationProgress, setGenerationProgress] = useState<GenerationProgress | null>(null);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
@@ -623,6 +664,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
     clearGenerationTimers();
     setIsTyping(false);
     setTypingStage('thinking');
+    setGenerationProgress(null);
     setStreamingMessageId(null);
   }, [stopStreaming, stopRagStreaming, flushStreamContentUpdate, clearGenerationTimers]);
 
@@ -892,7 +934,17 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
                   ? true
                   : undefined,
                 biologyAnatomy: isAnatomyMode(biologyMode) ? true : undefined,
-                biologyDiagram: isBiologyDiagramMode(biologyMode) ? true : undefined,
+                diagramImage: isDiagramImageMode(
+                  biologyMode,
+                  physicsMode,
+                  chemistryMode,
+                  geographyMode,
+                  historyMode,
+                  englishMode,
+                  dzongkhaMode,
+                )
+                  ? true
+                  : undefined,
                 scienceGraph: isScienceGraphMode(
                   biologyMode,
                   physicsMode,
@@ -934,6 +986,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
 
       setIsTyping(true);
       setTypingStage('thinking');
+      setGenerationProgress(null);
       clearGenerationTimers();
       timersRef.current = TYPING_STAGE_DELAYS.slice(1).map(({ stage, at }) =>
         setTimeout(() => setTypingStage(stage), at),
@@ -964,6 +1017,16 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
           treeVizMode,
           presentation,
           accessToken,
+          onProgress: (percent, label) => {
+            const dzongkhaChat =
+              subject === 'dzongkha' && (!dzongkhaMode || dzongkhaMode === 'chat');
+            setGenerationProgress({
+              percent,
+              label:
+                label ||
+                (dzongkhaChat ? 'Writing Dzongkha' : 'Generating diagram'),
+            });
+          },
           onDelta: (fullText) => {
             if (!assistantCreated) {
               assistantCreated = true;
@@ -971,6 +1034,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
               clearGenerationTimers();
               setIsTyping(false);
               setTypingStage('thinking');
+              setGenerationProgress(null);
               setStreamingMessageId(assistantTempId);
               appendMessage(conversationId, {
                 id: assistantTempId,
@@ -990,7 +1054,17 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
                   ? true
                   : undefined,
                 biologyAnatomy: isAnatomyMode(biologyMode) ? true : undefined,
-                biologyDiagram: isBiologyDiagramMode(biologyMode) ? true : undefined,
+                diagramImage: isDiagramImageMode(
+                  biologyMode,
+                  physicsMode,
+                  chemistryMode,
+                  geographyMode,
+                  historyMode,
+                  englishMode,
+                  dzongkhaMode,
+                )
+                  ? true
+                  : undefined,
                 scienceGraph: isScienceGraphMode(
                   biologyMode,
                   physicsMode,
@@ -1018,6 +1092,12 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
           },
         });
 
+        // Flush queued tokens onto the temp id first, then force the final
+        // text so a late reconcile cannot drop the completed diagram message.
+        flushStreamContentUpdate();
+        if (assistantCreated && result.fullText) {
+          setMessageContent(conversationId, assistantTempId, result.fullText);
+        }
         if (assistantCreated && result.messageId) {
           reconcileMessageId(conversationId, assistantTempId, result.messageId);
         }
@@ -1031,6 +1111,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
         clearGenerationTimers();
         setIsTyping(false);
         setTypingStage('thinking');
+        setGenerationProgress(null);
         setStreamingMessageId(null);
       }
     },
@@ -1040,6 +1121,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
       clearGenerationTimers,
       reconcileMessageId,
       removeMessage,
+      setMessageContent,
       queueStreamContentUpdate,
       flushStreamContentUpdate,
       streamReply,
@@ -1056,7 +1138,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
     ) => {
       if (isOfflineDev) {
         showError(
-          'Dzongkha library mode requires a connected Supabase account. Confirm your test email in Supabase (see supabase/migrations/0002_confirm_test_users.sql) and sign in again.',
+          'Dzongkha requires a connected Supabase account. Confirm your test email in Supabase (see supabase/migrations/0002_confirm_test_users.sql) and sign in again.',
         );
         return;
       }
@@ -1299,6 +1381,11 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
       if (!hasContent || !userId || busyRef.current || isGeneratingRef.current) {
         return;
       }
+      const locked = lockedChatFeature(payload, canUse);
+      if (locked) {
+        promptUpgrade(locked);
+        return;
+      }
       const conversationId = activeConversationId;
       if (!conversationId) return;
       const conversation = conversationsRef.current.find((c) => c.id === conversationId);
@@ -1341,7 +1428,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
         try {
           if (payload.rag || payload.subject === 'dzongkha') {
             showError(
-              'Dzongkha library mode requires a connected Supabase account. Confirm your test email in Supabase (see supabase/migrations/0002_confirm_test_users.sql) and sign in again.',
+              'Dzongkha requires a connected Supabase account. Confirm your test email in Supabase (see supabase/migrations/0002_confirm_test_users.sql) and sign in again.',
             );
           } else {
             await runGeneration(
@@ -1670,7 +1757,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
               payload.geographyMode ||
               payload.historyMode ||
               payload.englishMode ||
-              (payload.dzongkhaMode && payload.dzongkhaMode !== 'library') ||
+              (payload.dzongkhaMode && payload.dzongkhaMode !== 'chat') ||
               payload.treeVizMode ||
               payload.presentation
               ? false
@@ -1715,6 +1802,7 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
       runGeneration,
       runRagGeneration,
       clearGenerationTimers,
+      canUse,
     ],
   );
 
@@ -1913,6 +2001,26 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
     setRequestedConversationId(fresh.id);
   }, [stopGenerating]);
 
+  const renameConversation = useCallback(
+    (id: string, title: string) => {
+      const nextTitle = title.trim();
+      if (!nextTitle) return;
+      setConversations((prev) =>
+        prev.map((conversation) =>
+          conversation.id === id
+            ? { ...conversation, title: nextTitle, updatedAt: Date.now() }
+            : conversation,
+        ),
+      );
+      if (!isOfflineDev && !isDraftId(id)) {
+        conversationsService.renameConversation(id, nextTitle).catch(() => {
+          showError('Could not rename the conversation on the server.');
+        });
+      }
+    },
+    [isOfflineDev],
+  );
+
   const deleteConversation = useCallback(
     (id: string) => {
       stopGenerating();
@@ -1956,11 +2064,13 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
       activeConversationId,
       isTyping,
       typingStage,
+      generationProgress,
       streamingMessageId,
       isGenerating: isTyping || streamingMessageId !== null,
       activeRagDocumentIds,
       setActiveConversation,
       createConversation,
+      renameConversation,
       deleteConversation,
       clearAllConversations,
       sendMessage,
@@ -1982,10 +2092,12 @@ function ChatProviderInner({ user, children }: { user: User | null; children: Re
       activeConversationId,
       isTyping,
       typingStage,
+      generationProgress,
       streamingMessageId,
       activeRagDocumentIds,
       setActiveConversation,
       createConversation,
+      renameConversation,
       deleteConversation,
       clearAllConversations,
       sendMessage,
