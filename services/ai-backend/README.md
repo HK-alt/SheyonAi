@@ -1,6 +1,6 @@
 # SheyonAI AI backend (Railway + Mastra)
 
-Phase 1 hosts all-subject chat on Railway. Phase 2 also hosts Documents RAG and ingest. Supabase remains auth, database, storage, and pgvector. The existing `deepseek-chat`, `rag-chat`, `process-document`, and `ingest-url` Edge Functions stay deployed as fallback.
+Phase 1 hosts all-subject chat on Railway. Phase 2 also hosts Documents RAG and ingest. Phase 3 hosts image generation and Research search. Supabase remains auth, database, storage, and pgvector. The existing `deepseek-chat`, `rag-chat`, `process-document`, `ingest-url`, `generate-image`, and `web-search` Edge Functions stay deployed as fallback.
 
 ## Local
 
@@ -20,6 +20,10 @@ RAG: `POST http://localhost:4111/v1/rag/stream` with the same body and SSE contr
 
 Ingest: `POST /v1/documents/process` and `POST /v1/documents/ingest-url` with the same JSON contracts as the Edge Functions.
 
+Images: `POST /v1/images/generate` with the same body and SSE contract as `generate-image`.
+
+Research: `POST /v1/research/search` with the same JSON contract as `web-search`.
+
 ## Railway
 
 1. New service from this repo, root directory `services/ai-backend`.
@@ -28,4 +32,4 @@ Ingest: `POST /v1/documents/process` and `POST /v1/documents/ingest-url` with th
 4. Variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, optional model overrides, `CORS_ORIGINS` (include the production web origin).
 5. After the service is live, set `EXPO_PUBLIC_AI_BACKEND_URL` in the Expo app.
 
-Do not expose Mastra `/api/agents` publicly; production traffic uses `/v1/chat/stream`, `/v1/rag/stream`, and `/v1/documents/*`.
+Do not expose Mastra `/api/agents` publicly; production traffic uses `/v1/chat/stream`, `/v1/rag/stream`, `/v1/documents/*`, `/v1/images/generate`, and `/v1/research/search`.

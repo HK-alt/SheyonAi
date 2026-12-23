@@ -72,6 +72,28 @@ await check('ingest url requires jwt', async () => {
   }
 });
 
+await check('image generate requires jwt', async () => {
+  const response = await fetch(`${base}/v1/images/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: 'a red apple' }),
+  });
+  if (response.status !== 401) {
+    throw new Error(`expected 401, got ${response.status}`);
+  }
+});
+
+await check('research search requires jwt', async () => {
+  const response = await fetch(`${base}/v1/research/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: 'photosynthesis', source: 'web' }),
+  });
+  if (response.status !== 401) {
+    throw new Error(`expected 401, got ${response.status}`);
+  }
+});
+
 await check('invalid jwt is rejected', async () => {
   const response = await fetch(`${base}/v1/chat/stream`, {
     method: 'POST',

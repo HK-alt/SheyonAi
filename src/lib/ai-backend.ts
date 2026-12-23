@@ -42,6 +42,14 @@ export function ingestUrlUrls(): UrlPair {
   return routedUrls('/v1/documents/ingest-url', 'ingest-url');
 }
 
+export function generateImageUrls(): UrlPair {
+  return routedUrls('/v1/images/generate', 'generate-image');
+}
+
+export function researchSearchUrls(): UrlPair {
+  return routedUrls('/v1/research/search', 'web-search');
+}
+
 export function chatRequestHeaders(accessToken: string, targetUrl: string): Record<string, string> {
   if (aiBackendUrl && targetUrl.startsWith(aiBackendUrl)) {
     return {

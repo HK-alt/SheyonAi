@@ -1,7 +1,7 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import { Platform } from 'react-native';
 
-import { edgeFunctionHeaders } from '@/lib/edge-fetch';
+import { postAiJsonWithFallback, researchSearchUrls } from '@/lib/ai-backend';
 import { functionsUrl, isSupabaseConfigured, supabase } from '@/lib/supabase';
 import {
   ResearchConfigError,
@@ -103,7 +103,7 @@ async function readErrorMessage(response: Response, fallback: string): Promise<s
   }
 }
 
-async function searchViaEdge<T>(
+async function searchViaBackend<T>(
   source: 'web' | 'arxiv' | 'pubmed',
   query: string,
 ): Promise<T> {
@@ -117,10 +117,11 @@ async function searchViaEdge<T>(
     throw new Error('You must be signed in to search.');
   }
 
-  const response = await expoFetch(`${functionsUrl}/web-search`, {
-    method: 'POST',
-    headers: edgeFunctionHeaders(session.access_token),
-    body: JSON.stringify({ query, source, maxResults: MAX_RESULTS }),
+  const response = await postAiJsonWithFallback({
+    urls: researchSearchUrls(),
+    accessToken: session.access_token,
+    body: { query, source, maxResults: MAX_RESULTS },
+    fetchImpl: expoFetch as typeof fetch,
   });
 
   if (response.status === 503) {
@@ -308,7 +309,7 @@ export async function searchArxiv(query: string): Promise<PaperSearchResult[]> {
   } catch (error) {
     if (Platform.OS === 'web') {
       try {
-        return await searchViaEdge<PaperSearchResult[]>('arxiv', trimmed);
+        return await searchViaBackend<PaperSearchResult[]>('arxiv', trimmed);
       } catch {
         throw error;
       }
@@ -460,7 +461,7 @@ export async function searchPubMed(query: string): Promise<PaperSearchResult[]> 
   } catch (error) {
     if (Platform.OS === 'web') {
       try {
-        return await searchViaEdge<PaperSearchResult[]>('pubmed', trimmed);
+        return await searchViaBackend<PaperSearchResult[]>('pubmed', trimmed);
       } catch {
         throw error;
       }
@@ -673,7 +674,7 @@ export async function searchWeb(query: string): Promise<WebSearchResult[]> {
     return await searchWikipedia(trimmed);
   } catch (error) {
     try {
-      return await searchViaEdge<WebSearchResult[]>('web', trimmed);
+      return await searchViaBackend<WebSearchResult[]>('web', trimmed);
     } catch {
       throw error;
     }

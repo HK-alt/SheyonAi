@@ -3,9 +3,11 @@ import { registerApiRoute } from '@mastra/core/server';
 
 import { corsHeadersFor, corsOriginFor } from '../auth/cors.ts';
 import { handleChatStream } from '../http/chat-stream.ts';
+import { handleGenerateImage } from '../http/generate-image.ts';
 import { handleIngestUrl } from '../http/ingest-url.ts';
 import { handleProcessDocument } from '../http/process-document.ts';
 import { handleRagStream } from '../http/rag-stream.ts';
+import { handleWebSearch } from '../http/web-search.ts';
 import { healthResponse } from '../http/health.ts';
 import { sheyonTutorAgent } from './agents/sheyon-tutor-agent.ts';
 
@@ -57,6 +59,16 @@ export const mastra = new Mastra({
         method: 'POST',
         requiresAuth: false,
         handler: async (c) => handleIngestUrl(c.req.raw),
+      }),
+      registerApiRoute('/v1/images/generate', {
+        method: 'POST',
+        requiresAuth: false,
+        handler: async (c) => handleGenerateImage(c.req.raw),
+      }),
+      registerApiRoute('/v1/research/search', {
+        method: 'POST',
+        requiresAuth: false,
+        handler: async (c) => handleWebSearch(c.req.raw),
       }),
     ],
   },
