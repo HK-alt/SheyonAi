@@ -1,8 +1,8 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import { useCallback, useRef } from 'react';
 
-import { edgeFunctionHeaders } from '@/lib/edge-fetch';
-import { functionsUrl, supabase } from '@/lib/supabase';
+import { chatRequestHeaders, chatStreamUrls, shouldFallbackChatResponse } from '@/lib/ai-backend';
+import { supabase } from '@/lib/supabase';
 
 export type DeepSeekUsage = {
   prompt_tokens: number;
@@ -60,6 +60,8 @@ type StreamReplyOptions = {
   accessToken?: string;
   /** Called for every received token with the accumulated text so far. */
   onDelta: (fullText: string) => void;
+  /** Diagram / Dzongkha Chat grammar-check progress from SSE `{ progress, label? }`. */
+  onProgress?: (percent: number, label?: string) => void;
 };
 
 const MAX_CONNECT_ATTEMPTS = 2;
@@ -97,61 +99,90 @@ async function openStream(
   presentation: boolean | undefined,
   accessToken: string,
   signal: AbortSignal,
+  longFormJobId?: string,
 ) {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < MAX_CONNECT_ATTEMPTS; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 600));
-    try {
-      const response = await expoFetch(`${functionsUrl}/deepseek-chat`, {
-        method: 'POST',
-        headers: edgeFunctionHeaders(accessToken),
-        body: JSON.stringify({
-          conversationId,
-          subject,
-          mindMap: mindMap === true ? true : undefined,
-          codingMode,
-          tutorMode,
-          tutorLevel,
-          learningLevel,
-          kindergartenMode,
-          kindergartenStage,
-          mathMode,
-          biologyMode,
-          physicsMode,
-          chemistryMode,
-          geographyMode,
-          historyMode,
-          englishMode,
-          dzongkhaMode,
-          treeVizMode,
-          presentation: presentation === true ? true : undefined,
-        }),
-        signal,
-      });
-      if (response.ok && response.body) return response;
+  const payload = JSON.stringify({
+    conversationId,
+    subject,
+    mindMap: mindMap === true ? true : undefined,
+    codingMode,
+    tutorMode,
+    tutorLevel,
+    learningLevel,
+    kindergartenMode,
+    kindergartenStage,
+    mathMode,
+    biologyMode,
+    physicsMode,
+    chemistryMode,
+    geographyMode,
+    historyMode,
+    englishMode,
+    dzongkhaMode,
+    treeVizMode,
+    presentation: presentation === true ? true : undefined,
+    longFormJobId,
+  });
 
-      const text = await response.text();
-      let message = `Request failed (${response.status})`;
+  const { primary, fallback } = chatStreamUrls();
+
+  const openTarget = async (targetUrl: string) => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < MAX_CONNECT_ATTEMPTS; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 600));
       try {
-        message = JSON.parse(text)?.error?.message ?? message;
-      } catch {
-        // Non-JSON error body; keep the generic message.
+        const response = await expoFetch(targetUrl, {
+          method: 'POST',
+          headers: chatRequestHeaders(accessToken, targetUrl),
+          body: payload,
+          signal,
+        });
+        if (response.ok && response.body) return response;
+
+        const text = await response.text();
+        let message = `Request failed (${response.status})`;
+        try {
+          message = JSON.parse(text)?.error?.message ?? message;
+        } catch {
+          // Non-JSON error body; keep the generic message.
+        }
+        const httpError = Object.assign(new Error(message), { status: response.status });
+        lastError = httpError;
+        if (!shouldFallbackChatResponse(response.status)) {
+          throw httpError;
+        }
+      } catch (error) {
+        if (signal.aborted) throw error;
+        const status = (error as { status?: number } | null)?.status;
+        if (typeof status === 'number' && !shouldFallbackChatResponse(status)) {
+          throw error;
+        }
+        lastError = error;
       }
-      lastError = new Error(message);
-      // Only retry transient server-side failures.
-      if (response.status < 500) break;
-    } catch (error) {
-      if (signal.aborted) throw error;
-      lastError = error;
     }
+    throw lastError instanceof Error ? lastError : new Error('Could not reach the AI service');
+  };
+
+  try {
+    if (!primary) throw new Error('Could not reach the AI service');
+    return await openTarget(primary);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    const status = (error as { status?: number } | null)?.status;
+    if (typeof status === 'number' && !shouldFallbackChatResponse(status)) {
+      throw error;
+    }
+    if (fallback && fallback !== primary) {
+      return await openTarget(fallback);
+    }
+    throw error;
   }
-  throw lastError instanceof Error ? lastError : new Error('Could not reach the AI service');
 }
 
 /**
- * Streams an AI reply for a conversation through the deepseek-chat Edge
- * Function. The function reads the conversation history server-side, so the
- * pending user message must already be persisted before calling streamReply.
+ * Streams an AI reply for a conversation through Railway when configured,
+ * otherwise through the deepseek-chat Edge Function. History is loaded
+ * server-side, so the pending user message must already be persisted.
  */
 export function useDeepSeekChat() {
   const abortRef = useRef<AbortController | null>(null);
@@ -179,6 +210,7 @@ export function useDeepSeekChat() {
       presentation,
       accessToken,
       onDelta,
+      onProgress,
     }: StreamReplyOptions): Promise<StreamReplyResult> => {
       const token = await resolveAccessToken(accessToken);
 
@@ -194,70 +226,128 @@ export function useDeepSeekChat() {
       };
 
       try {
-        const response = await openStream(
-          conversationId,
-          subject,
-          mindMap,
-          codingMode,
-          tutorMode,
-          tutorLevel,
-          learningLevel,
-          kindergartenMode,
-          kindergartenStage,
-          mathMode,
-          biologyMode,
-          physicsMode,
-          chemistryMode,
-          geographyMode,
-          historyMode,
-          englishMode,
-          dzongkhaMode,
-          treeVizMode,
-          presentation,
-          token,
-          controller.signal,
-        );
+        let longFormJobId: string | undefined;
+        let batches = 0;
+        while (batches < 16) {
+          batches += 1;
+          const response = await openStream(
+            conversationId,
+            subject,
+            mindMap,
+            codingMode,
+            tutorMode,
+            tutorLevel,
+            learningLevel,
+            kindergartenMode,
+            kindergartenStage,
+            mathMode,
+            biologyMode,
+            physicsMode,
+            chemistryMode,
+            geographyMode,
+            historyMode,
+            englishMode,
+            dzongkhaMode,
+            treeVizMode,
+            presentation,
+            token,
+            controller.signal,
+            longFormJobId,
+          );
 
-        const reader = response.body!.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
+          const reader = response.body!.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let continueJobId: string | null = null;
+          let sawDone = false;
 
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-          let textChanged = false;
-          for (const line of lines) {
+          const applySseLine = (line: string): boolean => {
             const trimmed = line.trim();
-            if (!trimmed.startsWith('data:')) continue;
+            if (!trimmed.startsWith('data:')) return false;
 
             let payload: Record<string, unknown>;
             try {
               payload = JSON.parse(trimmed.slice(5).trim());
             } catch {
-              continue;
+              return false;
             }
-            if (typeof payload.delta === 'string') {
+
+            let textChanged = false;
+            if (payload.snapshot === true && typeof payload.delta === 'string') {
+              result.fullText = payload.delta;
+              textChanged = true;
+            } else if (typeof payload.replace === 'string') {
+              result.fullText = payload.replace;
+              textChanged = true;
+            } else if (typeof payload.delta === 'string') {
               result.fullText += payload.delta;
               textChanged = true;
-            } else if (payload.error) {
+            }
+            // Progress, continue, done, and error can share one SSE payload.
+            if (typeof payload.progress === 'number' && Number.isFinite(payload.progress)) {
+              const percent = Math.max(0, Math.min(100, Math.round(payload.progress)));
+              const label =
+                typeof payload.label === 'string'
+                  ? payload.label
+                  : typeof payload.status === 'string'
+                    ? payload.status
+                    : undefined;
+              onProgress?.(percent, label);
+            }
+            if (payload.error) {
               throw new Error(
                 (payload.error as { message?: string })?.message ?? 'The AI response failed.',
               );
-            } else if (payload.done) {
+            }
+            if (
+              payload.continue &&
+              typeof payload.continue === 'object' &&
+              typeof (payload.continue as { jobId?: unknown }).jobId === 'string'
+            ) {
+              continueJobId = (payload.continue as { jobId: string }).jobId;
+            }
+            if (payload.done) {
+              sawDone = true;
               result.messageId = (payload.messageId as string) ?? null;
               result.usage = (payload.usage as DeepSeekUsage) ?? null;
             }
+            return textChanged;
+          };
+
+          const consumeSseBuffer = (flush: boolean) => {
+            const lines = buffer.split('\n');
+            buffer = flush ? '' : (lines.pop() ?? '');
+            let textChanged = false;
+            for (const line of lines) {
+              if (applySseLine(line)) textChanged = true;
+            }
+            // One UI update per network chunk — not per SSE line (avoids max update depth).
+            if (textChanged) {
+              onDelta(result.fullText);
+            }
+          };
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) {
+              buffer += decoder.decode();
+              consumeSseBuffer(true);
+              break;
+            }
+            buffer += decoder.decode(value, { stream: true });
+            consumeSseBuffer(false);
           }
-          // One UI update per network chunk — not per SSE line (avoids max update depth).
-          if (textChanged) {
-            onDelta(result.fullText);
+
+          if (continueJobId) {
+            longFormJobId = continueJobId;
+            continue;
           }
+          if (!sawDone) {
+            throw new Error('The long Dzongkha translation was interrupted before it finished. Please retry.');
+          }
+          return result;
         }
-        return result;
+        throw new Error('The long Dzongkha translation was interrupted before it finished. Please retry.');
       } catch (error) {
         if (controller.signal.aborted) {
           result.aborted = true;

@@ -5,6 +5,7 @@ const DEFAULT_ORIGINS = [
   'http://127.0.0.1:19006',
   'https://sheyonai.app',
   'https://www.sheyonai.app',
+  'https://sheyon-ai.vercel.app',
 ];
 
 function allowedOrigins(): string[] {

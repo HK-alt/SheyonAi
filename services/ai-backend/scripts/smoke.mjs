@@ -36,6 +36,42 @@ await check('mastra agents are not public', async () => {
   }
 });
 
+await check('rag stream requires jwt', async () => {
+  const response = await fetch(`${base}/v1/rag/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ conversationId: '00000000-0000-0000-0000-000000000000' }),
+  });
+  if (response.status !== 401) {
+    throw new Error(`expected 401, got ${response.status}`);
+  }
+});
+
+await check('process document requires jwt', async () => {
+  const response = await fetch(`${base}/v1/documents/process`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      documentId: '00000000-0000-0000-0000-000000000000',
+      storagePath: 'missing.txt',
+    }),
+  });
+  if (response.status !== 401) {
+    throw new Error(`expected 401, got ${response.status}`);
+  }
+});
+
+await check('ingest url requires jwt', async () => {
+  const response = await fetch(`${base}/v1/documents/ingest-url`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: 'https://example.com' }),
+  });
+  if (response.status !== 401) {
+    throw new Error(`expected 401, got ${response.status}`);
+  }
+});
+
 await check('invalid jwt is rejected', async () => {
   const response = await fetch(`${base}/v1/chat/stream`, {
     method: 'POST',

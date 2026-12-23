@@ -16,7 +16,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import { AdminPage } from '@/components/admin/admin-page';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
-import { functionsUrl, supabase } from '@/lib/supabase';
+import { postAiJsonWithFallback, processDocumentUrls } from '@/lib/ai-backend';
+import { supabase } from '@/lib/supabase';
 
 interface DocRow {
   id: string;
@@ -195,17 +196,15 @@ async function reindexDocument(id: string) {
   } = await supabase.auth.getSession();
   if (!session) throw new Error('Not authenticated');
 
-  const fnResponse = await fetch(`${functionsUrl}/process-document`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
+  const fnResponse = await postAiJsonWithFallback({
+    urls: processDocumentUrls(),
+    accessToken: session.access_token,
+    body: {
       documentId: id,
       storagePath: doc.storage_path,
       mimeType: doc.mime_type ?? 'application/octet-stream',
-    }),
+    },
+    fetchImpl: fetch,
   });
   if (!fnResponse.ok) {
     const text = await fnResponse.text();
@@ -273,17 +272,15 @@ async function uploadCurriculumDocument(
   } = await supabase.auth.getSession();
   if (!session) throw new Error('Not authenticated');
 
-  const fnResp = await fetch(`${functionsUrl}/process-document`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
+  const fnResp = await postAiJsonWithFallback({
+    urls: processDocumentUrls(),
+    accessToken: session.access_token,
+    body: {
       documentId: docRow.id,
       storagePath,
       mimeType,
-    }),
+    },
+    fetchImpl: fetch,
   });
 
   if (!fnResp.ok) {

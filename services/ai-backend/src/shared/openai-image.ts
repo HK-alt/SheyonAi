@@ -1,5 +1,5 @@
 // OpenAI image generation for Diagram mode (commercial cost defaults).
-// OPENAI_API_KEY never leaves the server — resolve via process.env or edge_secrets.
+// OPENAI_API_KEY never leaves the server — resolve via Deno.env or edge_secrets.
 //
 // Cost knobs (override with secrets / env):
 //   OPENAI_IMAGE_MODEL   default gpt-image-2.5-flare (everyday tier, same token rate as Sunburst)

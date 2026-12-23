@@ -3,6 +3,9 @@ import { registerApiRoute } from '@mastra/core/server';
 
 import { corsHeadersFor, corsOriginFor } from '../auth/cors.ts';
 import { handleChatStream } from '../http/chat-stream.ts';
+import { handleIngestUrl } from '../http/ingest-url.ts';
+import { handleProcessDocument } from '../http/process-document.ts';
+import { handleRagStream } from '../http/rag-stream.ts';
 import { healthResponse } from '../http/health.ts';
 import { sheyonTutorAgent } from './agents/sheyon-tutor-agent.ts';
 
@@ -39,6 +42,21 @@ export const mastra = new Mastra({
         method: 'POST',
         requiresAuth: false,
         handler: async (c) => handleChatStream(c.req.raw),
+      }),
+      registerApiRoute('/v1/rag/stream', {
+        method: 'POST',
+        requiresAuth: false,
+        handler: async (c) => handleRagStream(c.req.raw),
+      }),
+      registerApiRoute('/v1/documents/process', {
+        method: 'POST',
+        requiresAuth: false,
+        handler: async (c) => handleProcessDocument(c.req.raw),
+      }),
+      registerApiRoute('/v1/documents/ingest-url', {
+        method: 'POST',
+        requiresAuth: false,
+        handler: async (c) => handleIngestUrl(c.req.raw),
       }),
     ],
   },

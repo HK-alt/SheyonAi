@@ -9,9 +9,10 @@
 
 import { type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
-const DEEPSEEK_EMBED_URL = 'https://api.deepseek.com/v1/embeddings';
+const OPENAI_EMBED_URL = 'https://api.openai.com/v1/embeddings';
 const DEEPSEEK_CHAT_URL = 'https://api.deepseek.com/chat/completions';
-const EMBED_MODEL = 'deepseek-embedding';
+const EMBED_MODEL = 'text-embedding-3-large';
+const EMBED_DIMENSIONS = 1024;
 
 // Retrieval constants — can be overridden via env vars.
 const HYBRID_CANDIDATES = parseInt(Deno.env.get('RAG_HYBRID_CANDIDATES') ?? '20', 10);
@@ -150,10 +151,14 @@ export async function rewriteQuery(query: string, apiKey: string): Promise<strin
 // ---------------------------------------------------------------------------
 
 async function embedText(text: string, apiKey: string): Promise<number[]> {
-  const response = await fetch(DEEPSEEK_EMBED_URL, {
+  const response = await fetch(OPENAI_EMBED_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: EMBED_MODEL, input: [text] }),
+    body: JSON.stringify({
+      model: EMBED_MODEL,
+      input: [text],
+      dimensions: EMBED_DIMENSIONS,
+    }),
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) {
@@ -192,13 +197,13 @@ async function runHybridSearch(
 export async function hybridSearchMultiQuery(
   admin: SupabaseClient,
   queries: string[],
-  apiKey: string,
+  openaiKey: string,
   userId: string,
   subject?: string,
   documentIds?: string[],
 ): Promise<RawChunk[]> {
   // Embed all queries in parallel.
-  const embeddings = await Promise.all(queries.map((q) => embedText(q, apiKey)));
+  const embeddings = await Promise.all(queries.map((q) => embedText(q, openaiKey)));
 
   // Run hybrid search for each query variant in parallel.
   const resultSets = await Promise.all(
@@ -342,6 +347,7 @@ export type RetrievalOptions = {
   history: HistoryMessage[];
   latestMessage: string;
   apiKey: string;
+  openaiKey: string;
   subject?: string;
   documentIds?: string[];
 };
@@ -358,7 +364,7 @@ export type RetrievalResult = {
 export async function runAdvancedRetrieval(
   opts: RetrievalOptions,
 ): Promise<RetrievalResult> {
-  const { admin, userId, history, latestMessage, apiKey, subject, documentIds } = opts;
+  const { admin, userId, history, latestMessage, apiKey, openaiKey, subject, documentIds } = opts;
 
   // Step 1: Build contextual standalone query.
   const primaryQuery = await buildContextualQuery(history, latestMessage, apiKey);
@@ -372,7 +378,7 @@ export async function runAdvancedRetrieval(
     rawChunks = await hybridSearchMultiQuery(
       admin,
       queries,
-      apiKey,
+      openaiKey,
       userId,
       subject,
       documentIds,

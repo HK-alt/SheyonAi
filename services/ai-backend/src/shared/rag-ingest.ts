@@ -10,8 +10,9 @@ import {
 } from './pdf-page-images.ts';
 import { ocrImageList, terminateOcrWorker } from './tesseract-ocr.ts';
 
-const DEEPSEEK_EMBED_URL = 'https://api.deepseek.com/v1/embeddings';
-const EMBED_MODEL = 'deepseek-embedding';
+const OPENAI_EMBED_URL = 'https://api.openai.com/v1/embeddings';
+const EMBED_MODEL = 'text-embedding-3-large';
+const EMBED_DIMENSIONS = 1024;
 const EMBED_BATCH_SIZE = 32;
 
 // Parent chunks: large context windows injected into the prompt.
@@ -227,10 +228,10 @@ export function formatVector(vec: number[]): string {
 }
 
 async function embedBatch(texts: string[], apiKey: string): Promise<number[][]> {
-  const response = await fetch(DEEPSEEK_EMBED_URL, {
+  const response = await fetch(OPENAI_EMBED_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: EMBED_MODEL, input: texts }),
+    body: JSON.stringify({ model: EMBED_MODEL, input: texts, dimensions: EMBED_DIMENSIONS }),
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) {

@@ -5,20 +5,22 @@
 //   2. Downloads the raw file from Storage (service role).
 //   3. Extracts text (PDF via pdfjs-dist, DOCX via mammoth, text/md directly).
 //   4. Splits text into parent-child chunks (~2000 / ~400 chars).
-//   5. Batch-embeds child chunks with DeepSeek embedding API (1024-dim).
+//   5. Batch-embeds child chunks with OpenAI text-embedding-3-large (1024-dim).
 //   6. Stores parent + child chunks in public.chunks.
 //   7. Returns { chunksCreated: number }.
 //
 // Deploy:  supabase functions deploy process-document
-// Secrets: supabase secrets set DEEPSEEK_API_KEY=sk-...
+// Secrets: supabase secrets set OPENAI_API_KEY=sk-...
 
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 import {
   chunkTextParentChild,
   embedAll,
   extractText,
   insertChunksParentChild,
 } from '../_shared/rag-ingest.ts';
+import { EntitlementError, loadEntitlements, requireFeature } from '../_shared/entitlements.ts';
+import { resolveOpenAiApiKey } from '../_shared/openai-image.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -38,17 +40,6 @@ function jsonOk(data: unknown) {
     status: 200,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
-}
-
-async function resolveApiKey(admin: SupabaseClient): Promise<string | null> {
-  const fromEnv = Deno.env.get('DEEPSEEK_API_KEY');
-  if (fromEnv) return fromEnv;
-  const { data } = await admin
-    .from('edge_secrets')
-    .select('value')
-    .eq('name', 'DEEPSEEK_API_KEY')
-    .maybeSingle();
-  return data?.value ?? null;
 }
 
 Deno.serve(async (req) => {
@@ -79,8 +70,18 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   );
 
-  const apiKey = await resolveApiKey(admin);
-  if (!apiKey) return jsonError('DEEPSEEK_API_KEY is not configured', 500, 'not_configured');
+  try {
+    const entitlements = await loadEntitlements(admin, user.id);
+    requireFeature(entitlements, 'rag');
+  } catch (error) {
+    if (error instanceof EntitlementError) {
+      return jsonError(error.message, error.status, error.code);
+    }
+    throw error;
+  }
+
+  const apiKey = await resolveOpenAiApiKey(admin);
+  if (!apiKey) return jsonError('OPENAI_API_KEY is not configured', 500, 'not_configured');
 
   // 2. Parse request body
   let documentId: string;

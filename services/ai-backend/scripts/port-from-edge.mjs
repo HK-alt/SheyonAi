@@ -17,6 +17,7 @@ const sharedFiles = [
   'dzongkha-chat-grammar.ts',
   'dzongkha-long-form.ts',
   'rag-ingest.ts',
+  'rag-retrieval.ts',
   'pdf-page-images.ts',
   'tesseract-ocr.ts',
 ];
@@ -34,6 +35,7 @@ function transformCommon(source) {
 }
 
 function applyNodeFixes(file, source) {
+  source = source.replace(/\r\n/g, '\n');
   if (file === 'rag-ingest.ts') {
     return source
       .replace(
@@ -96,8 +98,50 @@ function applyNodeFixes(file, source) {
   return source;
 }
 
+function addServerMisconfiguredGuard(source) {
+  const needle = `  const admin = createClient(
+    process.env.SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  );`;
+  if (!source.includes(needle)) {
+    throw new Error('Failed to find admin client construction for misconfigured guard');
+  }
+  if (source.includes("return jsonError('AI backend is not configured', 500, 'server_misconfigured');")) {
+    return source;
+  }
+  return source.replace(
+    needle,
+    `  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return jsonError('AI backend is not configured', 500, 'server_misconfigured');
+  }
+
+  const admin = createClient(
+    process.env.SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  );`,
+  );
+}
+
+function portEdgeHandler(edgeRelativePath, exportName) {
+  let source = readFileSync(join(repoRoot, edgeRelativePath), 'utf8');
+  source = transformCommon(source)
+    .replaceAll("from '../_shared/", "from '../shared/")
+    .replace(
+      'Deno.serve(async (req) => {',
+      `export async function ${exportName}(req: Request): Promise<Response> {`,
+    );
+  if (!source.includes(`export async function ${exportName}`)) {
+    throw new Error(`Failed to convert Deno.serve into ${exportName}`);
+  }
+  source = addServerMisconfiguredGuard(source);
+  source = source.replace(/\n\}\);\s*$/, '\n}\n');
+  return source;
+}
+
 mkdirSync(join(srcRoot, 'shared'), { recursive: true });
 mkdirSync(join(srcRoot, 'chat'), { recursive: true });
+mkdirSync(join(srcRoot, 'rag'), { recursive: true });
+mkdirSync(join(srcRoot, 'ingest'), { recursive: true });
 
 for (const file of sharedFiles) {
   const input = readFileSync(join(repoRoot, 'supabase/functions/_shared', file), 'utf8');
@@ -134,4 +178,18 @@ chat = chat.replace(
 chat = chat.replace(/\n\}\);\s*$/, '\n}\n');
 
 writeFileSync(join(srcRoot, 'chat/handle-chat-request.ts'), chat);
-console.log('Ported shared chat modules and deepseek-chat handler.');
+
+writeFileSync(
+  join(srcRoot, 'rag/handle-rag-chat-request.ts'),
+  portEdgeHandler('supabase/functions/rag-chat/index.ts', 'handleRagChatRequest'),
+);
+writeFileSync(
+  join(srcRoot, 'ingest/handle-process-document-request.ts'),
+  portEdgeHandler('supabase/functions/process-document/index.ts', 'handleProcessDocumentRequest'),
+);
+writeFileSync(
+  join(srcRoot, 'ingest/handle-ingest-url-request.ts'),
+  portEdgeHandler('supabase/functions/ingest-url/index.ts', 'handleIngestUrlRequest'),
+);
+
+console.log('Ported shared chat/RAG modules, deepseek-chat, rag-chat, process-document, and ingest-url.');

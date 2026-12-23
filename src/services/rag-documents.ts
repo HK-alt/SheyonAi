@@ -1,5 +1,6 @@
 import { fetch as expoFetch } from 'expo/fetch';
 
+import { ingestUrlUrls, postAiJsonWithFallback, processDocumentUrls } from '@/lib/ai-backend';
 import { functionsUrl, isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { readPickedFileForUpload } from '@/lib/document-upload';
 import type { DocumentRecord } from '@/types/rag';
@@ -116,17 +117,15 @@ export async function uploadAndProcess(
   } = await supabase.auth.getSession();
   if (!session) throw new Error('Not authenticated');
 
-  const fnResponse = await expoFetch(`${functionsUrl}/process-document`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
+  const fnResponse = await postAiJsonWithFallback({
+    urls: processDocumentUrls(),
+    accessToken: session.access_token,
+    body: {
       documentId: docRow.id,
       storagePath,
       mimeType: file.mimeType,
-    }),
+    },
+    fetchImpl: expoFetch as typeof fetch,
   });
 
   if (!fnResponse.ok) {
@@ -170,13 +169,11 @@ export async function ingestUrl(url: string): Promise<DocumentRecord> {
   } = await supabase.auth.getSession();
   if (!session) throw new Error('Not authenticated');
 
-  const fnResponse = await expoFetch(`${functionsUrl}/ingest-url`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ url }),
+  const fnResponse = await postAiJsonWithFallback({
+    urls: ingestUrlUrls(),
+    accessToken: session.access_token,
+    body: { url },
+    fetchImpl: expoFetch as typeof fetch,
   });
 
   if (!fnResponse.ok) {
